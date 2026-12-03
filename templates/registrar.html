@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Registrar viajero — SITRAVEL{% endblock %}
+{% block page_title %}Registrar viajero{% endblock %}
+{% block page_sub %}Nuevo registro en el sistema{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width:760px;">
+  <div class="card-header">
+    <h2>Datos del viajero</h2>
+    <span class="text-sm text-light">Los campos marcados con <span style="color:var(--azul-600);">*</span> son obligatorios</span>
+  </div>
+
+  <form method="POST" enctype="multipart/form-data" id="formRegistrar" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grid">
+
+      <div class="form-group">
+        <label for="nombres">Nombres <span class="req">*</span></label>
+        <input type="text" id="nombres" name="nombres" required
+               class="{{ 'error' if errores and errores.get('nombres') else '' }}"
+               value="{{ datos.nombres if datos else '' }}"
+               placeholder="Ej. María Elena" autocomplete="given-name">
+        <span class="field-error" id="err-nombres">{{ errores.get('nombres', '') if errores else '' }}</span>
+      </div>
+
+      <div class="form-group">
+        <label for="apellidos">Apellidos <span class="req">*</span></label>
+        <input type="text" id="apellidos" name="apellidos" required
+               class="{{ 'error' if errores and errores.get('apellidos') else '' }}"
+               value="{{ datos.apellidos if datos else '' }}"
+               placeholder="Ej. García Soto" autocomplete="family-name">
+        <span class="field-error" id="err-apellidos">{{ errores.get('apellidos', '') if errores else '' }}</span>
+      </div>
+
+      <div class="form-group">
+        <label for="nacionalidad">Nacionalidad</label>
+        <input type="text" id="nacionalidad" name="nacionalidad"
+               value="{{ datos.nacionalidad if datos else '' }}"
+               placeholder="Ej. Salvadoreña" autocomplete="off">
+      </div>
+
+      <div class="form-group">
+        <label for="telefono">Teléfono</label>
+        <input type="text" id="telefono" name="telefono"
+               value="{{ datos.telefono if datos else '' }}"
+               placeholder="Ej. +503 7000-0000" autocomplete="tel">
+      </div>
+
+      <div class="form-group form-full">
+        <label for="email">Correo electrónico</label>
+        <input type="email" id="email" name="email"
+               class="{{ 'error' if errores and errores.get('email') else '' }}"
+               value="{{ datos.email if datos else '' }}"
+               placeholder="Ej. viajero@correo.com" autocomplete="email">
+        <span class="field-error" id="err-email">{{ errores.get('email', '') if errores else '' }}</span>
+      </div>
+
+      <div class="form-group form-full">
+        <label for="observaciones">Observaciones</label>
+        <textarea id="observaciones" name="observaciones" rows="3"
+                  placeholder="Notas adicionales sobre el viajero o el trámite...">{{ datos.observaciones if datos else '' }}</textarea>
+      </div>
+
+      <div class="form-group form-full">
+        <label for="documento">Documento adjunto</label>
+        <input type="file" id="documento" name="documento"
+               accept=".pdf,.doc,.docx,.jpg,.jpeg,.png">
+        <span class="field-hint">El archivo se subirá a Dropbox automáticamente. Formatos: PDF, Word, imagen.</span>
+        {% if hay_archivo %}
+        <span class="field-hint">Vuelve a seleccionar el archivo adjunto después de corregir los errores.</span>
+        {% endif %}
+      </div>
+
+      <div class="form-actions">
+        <a href="{{ url_for('viajeros_buscar') }}" class="btn btn-secondary">Cancelar</a>
+        <button type="submit" class="btn btn-primary" id="btnGuardar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/>
+            <polyline points="17,21 17,13 7,13 7,21"/>
+            <polyline points="7,3 7,8 15,8"/>
+          </svg>
+          Guardar registro
+        </button>
+      </div>
+
+    </div>
+  </form>
+</div>
+
+<script>
+document.getElementById('formRegistrar').addEventListener('submit', function(e) {
+  let valido = true;
+
+  const campos = [
+    { id: 'nombres',   err: 'err-nombres',   msg: 'El nombre es obligatorio.' },
+    { id: 'apellidos', err: 'err-apellidos',  msg: 'El apellido es obligatorio.' },
+  ];
+
+  campos.forEach(function(c) {
+    const input = document.getElementById(c.id);
+    const err   = document.getElementById(c.err);
+    if (!input.value.trim()) {
+      input.classList.add('error');
+      err.textContent = c.msg;
+      valido = false;
+    } else {
+      input.classList.remove('error');
+      err.textContent = '';
+    }
+  });
+
+  const email = document.getElementById('email');
+  const errEmail = document.getElementById('err-email');
+  if (email.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) {
+    email.classList.add('error');
+    errEmail.textContent = 'Ingresá un correo válido.';
+    valido = false;
+  } else {
+    email.classList.remove('error');
+    errEmail.textContent = '';
+  }
+
+  if (!valido) {
+    e.preventDefault();
+  } else {
+    const btn = document.getElementById('btnGuardar');
+    btn.disabled = true;
+    btn.textContent = 'Guardando...';
+  }
+});
+
+// Limpiar error al escribir
+['nombres','apellidos','email'].forEach(function(id) {
+  document.getElementById(id).addEventListener('input', function() {
+    this.classList.remove('error');
+    const err = document.getElementById('err-' + id);
+    if (err) err.textContent = '';
+  });
+});
+</script>
+{% endblock %}

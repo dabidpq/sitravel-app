@@ -1,0 +1,87 @@
+SISTEMA DE GESTIÓN DOCUMENTAL — SITRAVEL
+PES 2026 · David Alberto García Pocasangre
+
+=== COMO ARRANCAR ===
+
+1. Crear el archivo .env (copiar desde .env.example):
+   copy .env.example .env
+
+2. Generar y guardar una clave secreta en FLASK_SECRET_KEY:
+   python -c "import secrets; print(secrets.token_urlsafe(48))"
+   Configurar INITIAL_ADMIN_EMAIL e INITIAL_ADMIN_PASSWORD antes de la
+   primera ejecución si la base de datos todavía no tiene usuarios.
+   Para desarrollo local, usa FLASK_ENV=development y FLASK_DEBUG=1.
+   Para publicación, usa FLASK_ENV=production y FLASK_DEBUG=0.
+   Al publicar con HTTPS, configura SESSION_COOKIE_SECURE=1.
+
+3. Configurar Dropbox en .env
+   - DROPBOX_REFRESH_TOKEN: token de larga duración generado en Dropbox
+   - DROPBOX_APP_KEY: App key de la aplicación de Dropbox
+   - DROPBOX_APP_SECRET: App secret si tu aplicación no usa PKCE
+   - DROPBOX_ACCESS_TOKEN puede quedar vacío cuando uses refresh token
+
+4. Instalar dependencias:
+   pip install -r requirements.txt
+
+5. Correr el servidor:
+   python app.py
+
+6. Abrir en el navegador:
+   http://localhost:5000
+
+7. Credenciales de acceso:
+   La primera instalación requiere INITIAL_ADMIN_PASSWORD con al menos 12 caracteres.
+   Después de iniciar sesión, usa "Cambiar contraseña" en el menú lateral.
+
+=== DESPLIEGUE EN RENDER CON GITHUB ===
+
+Render ejecuta la aplicación; GitHub guarda el código y permite desplegar
+automáticamente cada cambio que se suba al repositorio.
+
+1. Crea un repositorio privado en GitHub. Sube el contenido de esta carpeta
+   backend como raíz del repositorio (app.py y requirements.txt deben quedar
+   en la raíz). El archivo .gitignore excluye .env y data/*.db:
+   no subas credenciales ni la base local, que contiene datos.
+
+2. En Render, crea un Web Service y conecta el repositorio privado de GitHub.
+   Si el repositorio contiene backend como subcarpeta, establece Root Directory
+   en backend. Si subiste el contenido de backend como raíz, déjalo vacío.
+
+3. Configura los comandos:
+   Build Command: pip install -r requirements.txt
+   Start Command: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+
+4. Selecciona un plan pagado para poder adjuntar almacenamiento persistente.
+   Añade un Persistent Disk de 1 GB con Mount Path /var/data. Configura
+   SITRAVEL_DATA_DIR=/var/data en las variables de entorno. La aplicación
+   guardará allí data/sitravel.db, que sobrevivirá reinicios y despliegues.
+   No uses Render Free para esta base: su sistema de archivos es temporal y
+   no admite discos persistentes.
+
+5. Añade en Environment las siguientes variables; nunca las guardes en Git:
+   FLASK_SECRET_KEY: generar con python -c "import secrets; print(secrets.token_urlsafe(48))"
+   FLASK_ENV=production
+   FLASK_DEBUG=0
+   SESSION_COOKIE_SECURE=1
+   INITIAL_ADMIN_EMAIL=correo administrador
+   INITIAL_ADMIN_PASSWORD=contraseña única de al menos 12 caracteres
+   DROPBOX_REFRESH_TOKEN, DROPBOX_APP_KEY y DROPBOX_APP_SECRET
+   DROPBOX_FOLDER_WORK=/work
+   DROPBOX_FOLDER_FDA=/FDAs
+
+6. La primera ejecución en /var/data creará una base nueva y el usuario
+   administrador inicial. Inicia sesión y cambia esa contraseña. Si necesitas
+   conservar los registros de data/sitravel.db local, no los incluyas en Git:
+   habrá que migrarlos por un canal seguro antes de usar el sistema.
+
+7. Conserva copias de seguridad del disco. Render crea snapshots diarios,
+   pero también debes descargar y guardar periódicamente una copia independiente
+   de la base de datos. Usa una instancia y un worker: el estado de progreso de
+   sincronización de Dropbox está en memoria y puede perderse al reiniciar.
+
+IMPORTANTE — DROPBOX
+- El archivo .env debe estar dentro de la carpeta backend, junto a app.py.
+- Sustituye pega-tu-token-aqui por un token real de tu app de Dropbox.
+- La app debe tener permisos files.metadata.read y files.content.write.
+- Comprueba que las carpetas se llamen exactamente work y FDAs (incluye mayúsculas).
+- Si Dropbox muestra un error en la pestaña, ahora se verá el detalle para identificar si la ruta no existe o faltan permisos.

@@ -1,0 +1,280 @@
+{% extends "base.html" %}
+{% block title %}Dropbox — SITRAVEL{% endblock %}
+{% block page_title %}Dropbox{% endblock %}
+{% block page_sub %}Repositorio de SITRAVEL{% endblock %}
+
+{% block content %}
+
+<!-- Estado + sincronización -->
+<div class="card" style="margin-bottom:20px;">
+  <div class="card-body" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">
+
+    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+      {% if result_work.ok and result_fda.ok and not modo_cache %}
+        <span class="conn-status ok">
+          <span class="dot"></span>Conectado — carpetas accesibles
+        </span>
+      {% elif modo_cache %}
+        <span class="conn-status off">
+          <span class="dot"></span>Respaldo local activo (SQLite)
+        </span>
+      {% elif dropbox_ok %}
+        <span class="conn-status off">
+          <span class="dot"></span>Credenciales configuradas, pero hubo un error al leer las carpetas
+        </span>
+      {% else %}
+        <span class="conn-status off">
+          <span class="dot"></span>Sin token de Dropbox configurado
+        </span>
+      {% endif %}
+      <span class="text-sm text-light">
+        Work: <code>{{ result_work.ruta or '/work' }}</code> &nbsp;·&nbsp;
+        FDAs: <code>{{ result_fda.ruta or '/FDAs' }}</code>
+      </span>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div class="sync-loading" id="syncLoading">
+        <div class="spin"></div>
+        Sincronizando con Dropbox...
+      </div>
+      <form action="{{ url_for('sincronizar_dropbox_api') }}" method="POST" id="formSync"
+            data-status-url="{{ url_for('sincronizar_dropbox_api') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-secondary btn-sm" id="btnSync">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23,4 23,10 17,10"/>
+            <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/>
+          </svg>
+          Sincronizar
+        </button>
+      </form>
+      <div id="syncStatusMsg" class="text-sm text-light" style="display:none;"></div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Búsqueda en Dropbox -->
+<div class="card" style="margin-bottom:20px;">
+  <div class="card-header"><h2>Buscar en Dropbox</h2></div>
+  <form method="GET" action="{{ url_for('dropbox_ver') }}">
+    <div class="search-wrap">
+      <div class="search-input-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input type="text" name="q" class="search-input"
+               value="{{ query or '' }}"
+               placeholder="Nombre de cliente o archivo...">
+      </div>
+      <button type="submit" class="btn btn-primary">Buscar</button>
+      {% if query %}
+        <a href="{{ url_for('dropbox_ver') }}" class="btn btn-secondary">Limpiar</a>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if query %}
+    {% if not busqueda.ok %}
+      <div style="padding:0 20px 16px;">
+        <div class="alert alert-error">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+          Error al buscar: {{ busqueda.mensaje }}
+        </div>
+      </div>
+    {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Archivo</th><th>Ruta</th><th>Modificado</th><th>Vista previa</th><th>Acción</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for f in busqueda.archivos %}
+          <tr>
+            <td style="font-weight:500;">{{ f.nombre }}</td>
+            <td><span class="ruta-text">{{ f.ruta }}</span></td>
+            <td class="text-sm text-muted">{{ f.modificado[:10] if f.modificado else '—' }}</td>
+            <td>
+              {% if f.tipo != 'Carpeta' and f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
+                <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
+                   href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
+              {% else %}
+                <span class="text-light text-sm">No disponible</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if f.tipo != 'Carpeta' %}
+                <a class="btn btn-primary btn-sm" href="{{ url_for('dropbox_descargar', ruta=f.ruta) }}">Descargar</a>
+              {% else %}
+                <span class="text-light text-sm">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr class="empty-row">
+            <td colspan="5">Sin coincidencias para "{{ query }}".</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  {% endif %}
+</div>
+
+<!-- Carpetas Work y FDAs -->
+{% for titulo, resultado, archivos in [('Carpeta Work', result_work, archivos_work), ('Carpeta FDAs', result_fda, archivos_fda)] %}
+<div class="card" style="margin-bottom:20px;">
+  <div class="card-header">
+    <div>
+      <h2>{{ titulo }}</h2>
+      {% if titulo == 'Carpeta Work' %}
+      <div class="text-sm text-light" style="margin-top:5px;">
+        <a href="{{ url_for('dropbox_ver') }}">{{ ruta_work_raiz }}</a>
+        {% if ruta_work_relativa %}<span> / {{ ruta_work_relativa }}</span>{% endif %}
+      </div>
+      {% endif %}
+    </div>
+    <div class="flex items-center gap-8">
+      {% if resultado.modo == 'cache' %}
+        <span class="badge badge-gray">Caché local</span>
+      {% else %}
+        <span class="badge {{ 'badge-green' if resultado.ok else 'badge-red' }}">
+          {{ 'Accesible' if resultado.ok else 'Error' }}
+        </span>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if resultado.mensaje and resultado.modo == 'cache' %}
+  <div style="padding:16px 20px 0;">
+    <div class="alert" style="background:#f8fafc;border:1px solid #cbd5e1;color:#334155;">
+      <div>
+        <strong>Respaldo local en SQLite.</strong><br>
+        <span style="font-size:12px;">{{ resultado.mensaje }}</span>
+      </div>
+    </div>
+  </div>
+  {% elif not resultado.ok %}
+  <div style="padding:16px 20px;">
+    <div class="alert alert-error">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+      </svg>
+      <div>
+        <strong>No se pudo cargar esta carpeta.</strong><br>
+        <span style="font-size:12px;">{{ resultado.mensaje }}</span>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table class="sortable-dropbox">
+      <thead>
+        <tr>
+          <th>Nombre</th><th>Tipo</th><th>Tamaño</th>
+          <th>
+            <button type="button" class="sort-modificado"
+                    data-direction="desc"
+                    style="padding:0;border:0;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;">
+              Modificado <span aria-hidden="true">↓</span>
+            </button>
+          </th>
+          <th>Vista previa</th><th>Acción</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in archivos %}
+        <tr data-modificado="{{ f.modificado or '' }}">
+          <td style="font-weight:500;">
+            {% if titulo == 'Carpeta Work' and f.tipo == 'Carpeta' %}
+              <a href="{{ url_for('dropbox_ver', ruta=f.ruta) }}"
+                 style="color:inherit;text-decoration:underline;text-decoration-style:dotted;">
+                {{ f.nombre }}
+              </a>
+            {% else %}
+              {{ f.nombre }}
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge {{ 'badge-gray' if f.tipo == 'Carpeta' else 'badge-blue' }}">
+              {{ f.tipo or 'Archivo' }}
+            </span>
+          </td>
+          <td class="text-sm text-muted">
+            {% if f.tipo == 'Carpeta' %}—{% else %}{{ ((f.tamanio or 0) / 1024)|round(1) }} KB{% endif %}
+          </td>
+          <td class="text-sm text-muted">{{ f.modificado[:10] if f.modificado else '—' }}</td>
+          <td>
+            {% if f.tipo != 'Carpeta' and f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
+              <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
+                 href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
+            {% else %}
+              <span class="text-light text-sm">—</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if f.tipo != 'Carpeta' %}
+              <a class="btn btn-primary btn-sm" href="{{ url_for('dropbox_descargar', ruta=f.ruta) }}">Descargar</a>
+            {% else %}
+              <span class="text-light text-sm">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        {% if resultado.ok %}
+        <tr class="empty-row">
+          <td colspan="6">La carpeta no tiene archivos ni subcarpetas.</td>
+        </tr>
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endfor %}
+
+<script>
+(function() {
+  function ordenarPorModificacion(tabla, direccion) {
+    const cuerpo = tabla.tBodies[0];
+    const filas = Array.from(cuerpo.querySelectorAll('tr[data-modificado]'));
+
+    filas.sort(function(a, b) {
+      const fechaA = Date.parse(a.dataset.modificado);
+      const fechaB = Date.parse(b.dataset.modificado);
+      const validaA = Number.isFinite(fechaA);
+      const validaB = Number.isFinite(fechaB);
+
+      if (!validaA && !validaB) return 0;
+      if (!validaA) return 1;
+      if (!validaB) return -1;
+      return direccion === 'asc' ? fechaA - fechaB : fechaB - fechaA;
+    });
+
+    filas.forEach(function(fila) {
+      cuerpo.appendChild(fila);
+    });
+  }
+
+  document.querySelectorAll('.sort-modificado').forEach(function(boton) {
+    const tabla = boton.closest('table');
+    ordenarPorModificacion(tabla, 'desc');
+
+    boton.addEventListener('click', function() {
+      const direccion = boton.dataset.direction === 'desc' ? 'asc' : 'desc';
+      boton.dataset.direction = direccion;
+      boton.querySelector('span').textContent = direccion === 'desc' ? '↓' : '↑';
+      ordenarPorModificacion(tabla, direccion);
+    });
+  });
+})();
+</script>
+
+{% endblock %}

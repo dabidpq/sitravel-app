@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SITRAVEL — Iniciar sesión</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
+</head>
+<body class="login-page">
+
+  <!-- Fondo decorativo -->
+  <div class="login-bg"></div>
+
+  <!-- Columna izquierda: solo visible en desktop -->
+  <div class="login-side">
+    <div class="login-side-content">
+      <div class="login-side-logo">
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M12 2L3 7v10l9 5 9-5V7L12 2z" fill="white" opacity="0.9"/>
+          <path d="M12 2L3 7l9 5 9-5-9-5z" fill="white"/>
+        </svg>
+      </div>
+      <h1>Gestión documental centralizada para SITRAVEL</h1>
+      <p>Registrá, buscá y gestioná la información de viajeros desde un solo lugar, con respaldo automático en Dropbox.</p>
+      <div class="login-features">
+        <div class="login-feature">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+          Búsqueda instantánea de viajeros y documentos
+        </div>
+        <div class="login-feature">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+            <path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+          </svg>
+          Integrado con Dropbox — sin duplicar archivos
+        </div>
+        <div class="login-feature">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+            <polyline points="14,2 14,8 20,8"/>
+            <line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/>
+          </svg>
+          Reportes exportables a Excel con un clic
+        </div>
+        <div class="login-feature">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0110 0v4"/>
+          </svg>
+          Acceso seguro con credenciales individuales
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Formulario de login -->
+  <div class="login-form-side">
+    <div class="login-box">
+
+      <div class="login-logo-sm">
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M12 2L3 7v10l9 5 9-5V7L12 2z" fill="white" opacity="0.9"/>
+          <path d="M12 2L3 7l9 5 9-5-9-5z" fill="white"/>
+        </svg>
+      </div>
+
+      <h2>Bienvenido</h2>
+      <p class="login-desc">Ingresá tus credenciales para continuar</p>
+
+      {% if error %}
+      <div class="alert alert-error">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
+        {{ error }}
+      </div>
+      {% endif %}
+
+      <form method="POST" class="login-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label for="correo">Usuario</label>
+          <input type="text" id="correo" name="correo" required
+                 placeholder="Nombre de usuario" autocomplete="username" autofocus>
+        </div>
+        <div class="form-group">
+          <label for="contrasena">Contraseña</label>
+          <input type="password" id="contrasena" name="contrasena" required
+                 placeholder="••••••••" autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn-primary btn-full btn-lg" style="margin-top:4px;">
+          Ingresar al sistema
+        </button>
+      </form>
+
+      <p style="margin-top:20px;font-size:11.5px;color:var(--text-light);text-align:center;">
+        Sistema de uso interno · SITRAVEL Agencia de Viajes · v1.0
+      </p>
+    </div>
+  </div>
+
+</body>
+</html>

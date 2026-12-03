@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}Buscar viajeros — SITRAVEL{% endblock %}
+{% block page_title %}Buscar viajeros{% endblock %}
+{% block page_sub %}Nombre, apellido, teléfono o correo{% endblock %}
+
+{% block content %}
+
+<!-- Barra de búsqueda -->
+<div class="card" style="margin-bottom:20px;">
+  <form method="GET" id="formBuscar">
+    <div class="search-wrap">
+      <div class="search-input-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <input type="text" name="q" id="inputBuscar"
+               class="search-input"
+               value="{{ query }}"
+               placeholder="Escribí un nombre, apellido, teléfono o correo..."
+               autocomplete="off" autofocus>
+        <div class="search-spinner" id="spinner"></div>
+      </div>
+      <button type="submit" class="btn btn-primary">Buscar</button>
+      {% if query %}
+      <a href="{{ url_for('viajeros_buscar') }}" class="btn btn-secondary">Limpiar</a>
+      {% endif %}
+    </div>
+  </form>
+</div>
+
+<!-- Resultados de viajeros (base de datos local) -->
+{% if query %}
+<div class="card" style="margin-bottom:20px;">
+  <div class="card-header">
+    <h2>
+      Viajeros
+      {% if resultados %}
+        <span class="badge badge-blue" style="margin-left:6px;">{{ resultados|length }}</span>
+      {% endif %}
+    </h2>
+    {% if resultados %}
+    <a href="{{ url_for('exportar_viajeros_excel', q=query) }}" class="btn btn-primary btn-sm">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+        <polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/>
+      </svg>
+      Exportar Excel
+    </a>
+    {% endif %}
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Nombre completo</th>
+          <th>Nacionalidad</th>
+          <th>Teléfono</th>
+          <th>Ubicación</th>
+          <th>Registrado</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in resultados %}
+        <tr>
+          <td style="font-weight:500;">{{ v.nombres }} {{ v.apellidos }}</td>
+          <td>{{ v.nacionalidad or '—' }}</td>
+          <td>{{ v.telefono or '—' }}</td>
+          <td class="text-muted">
+            {% if v.es_carpeta_dropbox %}
+              <span class="ruta-text">{{ v.ruta_dropbox }}</span>
+            {% else %}
+              —
+            {% endif %}
+          </td>
+          <td class="text-sm text-muted">{{ v.fecha_registro }}</td>
+          <td style="text-align:right;">
+            {% if v.es_carpeta_dropbox %}
+              <a href="{{ url_for('dropbox_ver', q=v.nombres) }}" class="btn btn-secondary btn-sm">Ver en Dropbox</a>
+            {% else %}
+              <a href="{{ url_for('viajero_detalle', vid=v.id) }}" class="btn btn-secondary btn-sm">Ver ficha</a>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr class="empty-row">
+          <td colspan="6">No se encontraron viajeros para "<strong>{{ query }}</strong>".</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Resultados en Dropbox -->
+<div class="card">
+  <div class="card-header">
+    <h2>
+      Archivos en Dropbox
+      {% if resultados_dropbox and resultados_dropbox.ok and resultados_dropbox.archivos %}
+        <span class="badge badge-blue" style="margin-left:6px;">{{ resultados_dropbox.archivos|length }}</span>
+      {% endif %}
+    </h2>
+    <span class="text-sm text-light">Carpetas Work y FDAs</span>
+  </div>
+
+  {% if not resultados_dropbox.ok %}
+    <div style="padding:16px 20px;">
+      <div class="alert alert-error">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
+        No se pudo buscar en Dropbox: {{ resultados_dropbox.mensaje }}
+      </div>
+    </div>
+  {% else %}
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Archivo</th>
+          <th>Ruta</th>
+          <th>Modificado</th>
+          <th>Vista previa</th>
+          <th>Acción</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in resultados_dropbox.archivos %}
+        <tr>
+          <td style="font-weight:500;">{{ f.nombre }}</td>
+          <td><span class="ruta-text">{{ f.ruta }}</span></td>
+          <td class="text-sm text-muted">{{ f.modificado[:10] if f.modificado else '—' }}</td>
+          <td>
+            {% if f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
+              <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
+                 href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
+            {% else %}
+              <span class="text-light text-sm">No disponible</span>
+            {% endif %}
+          </td>
+          <td>
+            <a class="btn btn-primary btn-sm" href="{{ url_for('dropbox_descargar', ruta=f.ruta) }}">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                <polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              Descargar
+            </a>
+          </td>
+        </tr>
+        {% else %}
+        <tr class="empty-row">
+          <td colspan="5">No se encontraron archivos en Dropbox para "<strong>{{ query }}</strong>".</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<script>
+// Búsqueda en tiempo real con debounce de 400ms
+(function() {
+  const input   = document.getElementById('inputBuscar');
+  const form    = document.getElementById('formBuscar');
+  const spinner = document.getElementById('spinner');
+  let timer;
+
+  if (!input) return;
+
+  input.addEventListener('input', function() {
+    clearTimeout(timer);
+    const q = this.value.trim();
+    if (q.length === 0) return;
+    if (q.length < 2) return;
+
+    spinner.classList.add('visible');
+    timer = setTimeout(function() {
+      form.submit();
+    }, 400);
+  });
+
+  // Ocultar spinner si la página ya cargó
+  window.addEventListener('load', function() {
+    spinner.classList.remove('visible');
+  });
+})();
+</script>
+{% endblock %}

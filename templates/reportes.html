@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}Reportes — SITRAVEL{% endblock %}
+{% block page_title %}Reportes{% endblock %}
+{% block page_sub %}Inventario y actividad documental de Dropbox{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{{ export_url }}" class="btn btn-secondary btn-sm">Descargar Excel</a>
+  <button type="button" onclick="window.print()" class="btn btn-primary btn-sm">Imprimir / PDF</button>
+{% endblock %}
+
+{% block content %}
+
+<div class="metrics-grid">
+  <div class="metric-card">
+    <div class="metric-top">
+      <div>
+        <div class="metric-valor">{{ total_work_carpetas }}</div>
+        <div class="metric-label">Carpetas dentro de Work</div>
+        <div class="metric-footnote">{{ work_carpetas_primer_nivel }} directamente en {{ work_root }}</div>
+      </div>
+      <div class="metric-icon azul">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-top">
+      <div>
+        <div class="metric-valor">{{ total_work_archivos }}</div>
+        <div class="metric-label">Archivos en Work</div>
+        <div class="metric-footnote">Inventario completo guardado</div>
+      </div>
+      <div class="metric-icon gris">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+          <polyline points="14,2 14,8 20,8"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-top">
+      <div>
+        <div class="metric-valor">{{ total_fda_archivos }}</div>
+        <div class="metric-label">Archivos en FDAs</div>
+        <div class="metric-footnote">Inventario completo guardado</div>
+      </div>
+      <div class="metric-icon azul">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+          <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+          <line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-top">
+      <div>
+        <div class="metric-label" style="margin-bottom:6px;">Credenciales Dropbox</div>
+        <span class="metric-badge {{ 'ok' if dropbox_ok else 'off' }}">
+          {{ 'Configuradas' if dropbox_ok else 'No configuradas' }}
+        </span>
+        <div class="metric-sync-detail">
+          {% if sync_state.last_status == 'error' %}
+            Último intento fallido
+            {% if sync_state.last_attempt %}
+              · {{ sync_state.last_attempt[:16].replace('T', ' ') }}
+            {% endif %}
+            {% if sync_state.last_success %}
+              · última correcta {{ sync_state.last_success[:16].replace('T', ' ') }}
+            {% else %}
+              · sin sincronizaciones correctas
+            {% endif %}
+          {% elif sync_state.last_success %}
+            Última sincronización {{ sync_state.last_success[:16].replace('T', ' ') }}
+            · {{ sync_state.last_synced_count }} elementos procesados
+          {% else %}
+            Sin sincronizaciones registradas
+          {% endif %}
+        </div>
+      </div>
+      <div class="metric-icon {{ 'verde' if dropbox_ok else 'rojo' }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+          <path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card report-filters">
+  <div class="card-header"><h2>Filtrar actividad documental</h2></div>
+  <form method="GET" action="{{ url_for('reportes') }}" class="report-filter-form">
+    <label class="report-filter-field">
+      <span>Área</span>
+      <select name="area">
+        <option value="all" {% if filtros.area == 'all' %}selected{% endif %}>Work y FDAs</option>
+        <option value="work" {% if filtros.area == 'work' %}selected{% endif %}>Work</option>
+        <option value="fda" {% if filtros.area == 'fda' %}selected{% endif %}>FDAs</option>
+      </select>
+    </label>
+    <label class="report-filter-field">
+      <span>Fecha desde</span>
+      <input type="date" name="desde" value="{{ filtros.desde }}">
+    </label>
+    <label class="report-filter-field">
+      <span>Fecha hasta</span>
+      <input type="date" name="hasta" value="{{ filtros.hasta }}">
+    </label>
+    <div class="report-filter-actions">
+      <button type="submit" class="btn btn-primary btn-sm">Aplicar filtros</button>
+      <a href="{{ url_for('reportes') }}" class="btn btn-secondary btn-sm">Limpiar</a>
+    </div>
+    <p class="report-filter-note">Los PDF y los archivos en “Años pasados” usan la fecha del nombre; otros archivos usan la modificación de Dropbox. Los filtros aplican al gráfico, la tabla y el CSV; las tarjetas muestran el inventario completo guardado.</p>
+  </form>
+</div>
+
+{% if (filtros.desde or filtros.hasta) and archivos_sin_fecha_nombre %}
+<div class="alert alert-error report-date-warning">
+  Se excluyeron {{ archivos_sin_fecha_nombre }} archivos PDF o de “Años pasados” porque no se pudo reconocer una fecha única en el nombre.
+</div>
+{% endif %}
+
+<div class="card report-breakdown">
+  <div class="card-header">
+    <h2>Archivos coincidentes por área</h2>
+    <span class="text-sm text-muted">{{ total_archivos_filtrados }} archivos con estos filtros</span>
+  </div>
+  <div class="card-body report-bars">
+    {% for item in documentos_por_area %}
+    <div class="report-bar-row">
+      <div class="report-bar-heading">
+        <span>{{ item.nombre }}</span>
+        <strong>{{ item.cantidad }}</strong>
+      </div>
+      <div class="report-bar-track" role="img" aria-label="{{ item.nombre }}: {{ item.cantidad }} archivos">
+        <span class="{{ 'fda' if item.nombre == 'FDAs' else 'work' }}" style="width: {{ item.porcentaje }}%;"></span>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2>Actividad documental reciente</h2>
+      <span class="text-sm text-muted">
+        {{ total_archivos_filtrados }} coincidencias · página {{ pagina }} de {{ total_paginas }} · hasta 50 por página
+      </span>
+    </div>
+    <a href="{{ url_for('viajeros_buscar') }}" class="btn btn-secondary btn-sm">Ir a buscador</a>
+  </div>
+  <div class="table-wrap">
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>Archivo</th>
+          <th>Área</th>
+          <th>Ubicación</th>
+          <th>Fecha usada</th>
+          <th style="text-align:right;">Acción</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for doc in recientes_archivos %}
+        <tr>
+          <td class="report-file-name" title="{{ doc.name }}">{{ doc.name }}</td>
+          <td>{{ doc.area }}</td>
+          <td><span class="ruta-text report-path" title="{{ doc.path_display }}">{{ doc.path_display }}</span></td>
+          <td class="text-muted text-sm" title="{{ doc.fecha_fuente }}">
+            {{ doc.report_date or ('Sin fecha reconocible' if doc.fecha_fuente == 'Fecha en el nombre del archivo' else '—') }}
+          </td>
+          <td style="text-align:right;">
+            <a href="{{ url_for('dropbox_descargar', ruta=doc.path_display) }}" class="btn btn-secondary btn-sm">Descargar</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr class="empty-row">
+          <td colspan="5">No hay archivos que coincidan con esos filtros.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if total_paginas > 1 %}
+  <div class="report-pagination">
+    {% if pagina > 1 %}
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('reportes', area=filtros.area, desde=filtros.desde or None, hasta=filtros.hasta or None, pagina=pagina - 1) }}">Anterior</a>
+    {% else %}
+    <span></span>
+    {% endif %}
+    <span class="text-sm text-muted">Página {{ pagina }} de {{ total_paginas }}</span>
+    {% if pagina < total_paginas %}
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('reportes', area=filtros.area, desde=filtros.desde or None, hasta=filtros.hasta or None, pagina=pagina + 1) }}">Siguiente</a>
+    {% else %}
+    <span></span>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

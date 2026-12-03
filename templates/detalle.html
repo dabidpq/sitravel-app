@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% block title %}{{ viajero.nombres }} {{ viajero.apellidos }} — SITRAVEL{% endblock %}
+{% block page_title %}Ficha del viajero{% endblock %}
+{% block page_sub %}Información y documentos asociados{% endblock %}
+
+{% block topbar_actions %}
+  <a href="{{ url_for('viajeros_buscar') }}" class="btn btn-secondary btn-sm">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12,19 5,12 12,5"/>
+    </svg>
+    Volver
+  </a>
+{% endblock %}
+
+{% block content %}
+
+<!-- Modal de confirmación para eliminar -->
+<div class="modal-overlay" id="modalEliminar">
+  <div class="modal">
+    <div class="modal-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="3,6 5,6 21,6"/>
+        <path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
+        <path d="M10 11v6"/><path d="M14 11v6"/>
+        <path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
+      </svg>
+    </div>
+    <h3>Eliminar viajero</h3>
+    <p>¿Estás seguro de que querés eliminar a <strong>{{ viajero.nombres }} {{ viajero.apellidos }}</strong>? Esta acción no se puede deshacer.</p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="cerrarModal()">Cancelar</button>
+      <form method="POST" action="{{ url_for('viajero_eliminar', vid=viajero.id) }}" style="flex:1;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-danger btn-full">Eliminar</button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Datos del viajero -->
+<div class="card" style="margin-bottom:16px;">
+  <div class="card-header">
+    <div>
+      <h2 style="font-size:16px;">{{ viajero.nombres }} {{ viajero.apellidos }}</h2>
+      <span class="text-sm text-light">Registrado el {{ viajero.fecha_registro }}</span>
+    </div>
+    <div class="flex gap-8">
+      <a href="{{ url_for('viajero_editar', vid=viajero.id) }}" class="btn btn-secondary btn-sm">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
+          <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
+        </svg>
+        Editar
+      </a>
+      <button class="btn btn-danger btn-sm" onclick="abrirModal()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="3,6 5,6 21,6"/>
+          <path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/>
+        </svg>
+        Eliminar
+      </button>
+    </div>
+  </div>
+
+  <div class="detalle-grid">
+    <div class="detalle-item">
+      <span class="label">Nacionalidad</span>
+      <span class="valor">{{ viajero.nacionalidad or '—' }}</span>
+    </div>
+    <div class="detalle-item">
+      <span class="label">Teléfono</span>
+      <span class="valor">{{ viajero.telefono or '—' }}</span>
+    </div>
+    <div class="detalle-item">
+      <span class="label">Correo electrónico</span>
+      <span class="valor">{{ viajero.email or '—' }}</span>
+    </div>
+    <div class="detalle-item">
+      <span class="label">Fecha de registro</span>
+      <span class="valor">{{ viajero.fecha_registro }}</span>
+    </div>
+    {% if viajero.observaciones %}
+    <div class="detalle-item detalle-full">
+      <span class="label">Observaciones</span>
+      <span class="valor">{{ viajero.observaciones }}</span>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Documentos asociados -->
+<div class="card">
+  <div class="card-header">
+    <h2>Documentos asociados</h2>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Archivo</th>
+          <th>Tipo</th>
+          <th>Ruta en Dropbox</th>
+          <th>Fecha de subida</th>
+          <th>Acción</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in documentos %}
+        {% set ext = (d.nombre_archivo or '').lower().split('.')[-1] if '.' in (d.nombre_archivo or '') else '' %}
+        <tr>
+          <td style="font-weight:500;">{{ d.nombre_archivo }}</td>
+          <td><span class="badge badge-gray">{{ d.tipo }}</span></td>
+          <td><span class="ruta-text">{{ d.ruta_dropbox or '—' }}</span></td>
+          <td class="text-sm text-muted">{{ (d.fecha_subida or '')[:10] or '—' }}</td>
+          <td>
+            {% if d.ruta_dropbox %}
+            <div class="flex gap-8">
+              {% if ext in ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'txt', 'csv'] %}
+              <a href="{{ url_for('dropbox_vista_previa', ruta=d.ruta_dropbox) }}" target="_blank" class="btn btn-secondary btn-sm">Vista previa</a>
+              {% endif %}
+              <a href="{{ url_for('dropbox_descargar', ruta=d.ruta_dropbox) }}" class="btn btn-secondary btn-sm">Descargar</a>
+            </div>
+            {% else %}
+            <span class="text-light text-sm">Sin ruta</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr class="empty-row">
+          <td colspan="5">Este viajero no tiene documentos registrados.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+function abrirModal() {
+  document.getElementById('modalEliminar').classList.add('open');
+}
+function cerrarModal() {
+  document.getElementById('modalEliminar').classList.remove('open');
+}
+// Cerrar con ESC
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') cerrarModal();
+});
+// Cerrar al hacer clic fuera del modal
+document.getElementById('modalEliminar').addEventListener('click', function(e) {
+  if (e.target === this) cerrarModal();
+});
+</script>
+{% endblock %}
