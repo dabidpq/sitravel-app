@@ -33,7 +33,90 @@ PES 2026 · David Alberto García Pocasangre
    La primera instalación requiere INITIAL_ADMIN_PASSWORD con al menos 12 caracteres.
    Después de iniciar sesión, usa "Cambiar contraseña" en el menú lateral.
 
-=== DESPLIEGUE EN RENDER CON GITHUB ===
+=== ALTERNATIVA GRATUITA: PYTHONANYWHERE ===
+
+PythonAnywhere ejecuta Flask mediante WSGI. No uses el comando Gunicorn de
+Render ni ejecutes app.py como servidor en producción. La base SQLite debe
+quedar en una carpeta de tu cuenta, fuera del repositorio, para que git pull
+no la sobrescriba.
+
+1. Crea una cuenta Beginner gratuita en PythonAnywhere. En Consoles, abre una
+   consola Bash y clona el repositorio privado. Para GitHub, configura una
+   clave SSH de solo lectura (Deploy key) siguiendo la ayuda oficial de
+   PythonAnywhere:
+   https://help.pythonanywhere.com/pages/ExternalVCS/
+   git clone git@github.com:dabidpq/sitravel-app.git ~/sitravel-app
+
+2. Crea un entorno virtual con una versión de Python que aparezca disponible
+   en la pestaña Web. Usa esa misma versión al crear la aplicación web:
+   mkvirtualenv sitravel-venv --python=/usr/bin/python3.13
+   workon sitravel-venv
+   pip install -r /home/TU_USUARIO/sitravel-app/requirements.txt
+   Si Python 3.13 no aparece disponible, sustituye la versión en el comando
+   por una versión ofrecida por PythonAnywhere.
+
+3. En la pestaña Web, elige Add a new web app, Manual configuration y la misma
+   versión de Python del entorno virtual. En Virtualenv, indica
+   /home/TU_USUARIO/.virtualenvs/sitravel-venv. En Source code y Working
+   directory, indica /home/TU_USUARIO/sitravel-app.
+
+4. En Consoles > Bash, crea la carpeta persistente de datos:
+   mkdir -p /home/TU_USUARIO/sitravel-data
+
+5. En Files, crea /home/TU_USUARIO/sitravel-app/.env. No lo subas a GitHub.
+   Genera FLASK_SECRET_KEY en la consola con:
+   python -c "import secrets; print(secrets.token_urlsafe(48))"
+   Configura estas variables en .env; reemplaza TU_USUARIO y los valores de
+   ejemplo. No compartas ni publiques los secretos:
+   FLASK_SECRET_KEY=clave aleatoria generada
+   FLASK_ENV=production
+   FLASK_DEBUG=0
+   SESSION_COOKIE_SECURE=1
+   SITRAVEL_DATA_DIR=/home/TU_USUARIO/sitravel-data
+   INITIAL_ADMIN_EMAIL=correo administrador
+   INITIAL_ADMIN_PASSWORD=contraseña única de al menos 12 caracteres
+   DROPBOX_REFRESH_TOKEN=token de Dropbox
+   DROPBOX_APP_KEY=App key de Dropbox
+   DROPBOX_APP_SECRET=App secret si corresponde
+   DROPBOX_FOLDER_WORK=/work
+   DROPBOX_FOLDER_FDA=/FDAs
+   DROPBOX_ACCESS_TOKEN puede quedar vacío al usar refresh token.
+   Opcionalmente, desde Bash protege el archivo:
+   chmod 600 /home/TU_USUARIO/sitravel-app/.env
+
+6. Abre el WSGI configuration file desde la pestaña Web. Conserva este código
+   usando tu nombre de usuario real:
+   import sys
+   project_home = "/home/TU_USUARIO/sitravel-app"
+   if project_home not in sys.path:
+       sys.path.insert(0, project_home)
+   from app import app as application
+
+7. Guarda el WSGI file, pulsa Reload en la pestaña Web y abre la URL que
+   proporciona PythonAnywhere. Inicia sesión con INITIAL_ADMIN_EMAIL y
+   INITIAL_ADMIN_PASSWORD, cambia la contraseña y prueba Dropbox y Excel.
+
+8. Para publicar cambios futuros, desde Bash ejecuta:
+   cd /home/TU_USUARIO/sitravel-app
+   git pull
+   workon sitravel-venv
+   pip install -r requirements.txt
+   Después pulsa Reload en la pestaña Web. La base está fuera del repositorio
+   y no se reemplaza con git pull.
+
+NOTAS PARA PYTHONANYWHERE
+- El plan gratuito ofrece 512 MB de almacenamiento: revisa periódicamente el
+  tamaño de sitravel.db, que aumenta al sincronizar metadatos de Dropbox.
+- La lista oficial permite los dominios de API/contenido de Dropbox:
+  https://www.pythonanywhere.com/whitelist/
+- Para listar archivos se necesita files.metadata.read; para vistas previas
+  y descargas, files.content.read; para subir archivos, files.content.write.
+- La base de datos local data/sitravel.db no se sube a GitHub ni se copia
+  automáticamente. Migra sus registros por un canal seguro si los necesitas.
+- Conserva copias de seguridad independientes de
+  /home/TU_USUARIO/sitravel-data/sitravel.db.
+
+=== DESPLIEGUE PRINCIPAL: RENDER CON GITHUB ===
 
 Render ejecuta la aplicación; GitHub guarda el código y permite desplegar
 automáticamente cada cambio que se suba al repositorio.
@@ -82,6 +165,7 @@ automáticamente cada cambio que se suba al repositorio.
 IMPORTANTE — DROPBOX
 - El archivo .env debe estar dentro de la carpeta backend, junto a app.py.
 - Sustituye pega-tu-token-aqui por un token real de tu app de Dropbox.
-- La app debe tener permisos files.metadata.read y files.content.write.
+- La app debe tener permisos files.metadata.read, files.content.read y
+  files.content.write.
 - Comprueba que las carpetas se llamen exactamente work y FDAs (incluye mayúsculas).
 - Si Dropbox muestra un error en la pestaña, ahora se verá el detalle para identificar si la ruta no existe o faltan permisos.

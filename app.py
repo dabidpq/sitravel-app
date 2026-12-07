@@ -5,6 +5,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.table import Table, TableStyleInfo
 from werkzeug.security import check_password_hash, generate_password_hash
+from config import Config
 from database import (
     init_db,
     get_connection,
@@ -18,7 +19,6 @@ from database import (
     eliminar_rutas_dropbox_cache,
 )
 from dropbox_service import dropbox_service, DropboxSyncService, _limpiar_nombre_dropbox
-from config import Config
 from datetime import date, datetime
 import csv
 import io
