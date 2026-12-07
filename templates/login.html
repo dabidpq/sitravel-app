@@ -81,9 +81,9 @@
       <form method="POST" class="login-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="form-group">
-          <label for="correo">Usuario</label>
+          <label for="correo">Correo o usuario</label>
           <input type="text" id="correo" name="correo" required
-                 placeholder="Nombre de usuario" autocomplete="username" autofocus>
+                 placeholder="Correo electrónico o usuario" autocomplete="username" autofocus>
         </div>
         <div class="form-group">
           <label for="contrasena">Contraseña</label>
@@ -95,7 +95,7 @@
         </button>
       </form>
 
-      <p style="margin-top:20px;font-size:11.5px;color:var(--text-light);text-align:center;">
+      <p class="login-footer">
         Sistema de uso interno · SITRAVEL Agencia de Viajes · v1.0
       </p>
     </div>
