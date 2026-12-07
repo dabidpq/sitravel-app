@@ -1,27 +1,109 @@
 {% extends "base.html" %}
 {% block title %}Dashboard — SITRAVEL{% endblock %}
-{% block page_title %}Dashboard{% endblock %}
-{% block page_sub %}Resumen del sistema{% endblock %}
-
-{% block topbar_actions %}
-  <a href="{{ url_for('viajero_nuevo') }}" class="btn btn-primary btn-sm">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-      <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-    </svg>
-    Nuevo viajero
-  </a>
-{% endblock %}
+{% block page_title %}Panel de control{% endblock %}
+{% block page_sub %}Resumen operativo{% endblock %}
 
 {% block content %}
 
-<!-- Métricas -->
-<div class="metrics-grid">
+<section class="dashboard-hero">
+  <div class="dashboard-hero-copy">
+    <span class="dashboard-eyebrow"><span class="dashboard-eyebrow-dot"></span> CENTRO DE OPERACIONES</span>
+    <h2>Todo lo importante, en una sola vista.</h2>
+    <p>
+      {% if total_viajeros == 0 %}
+        Comienza creando la primera ficha de viajero. Los documentos de Dropbox se consultan por separado y la sincronización no crea fichas automáticamente.
+      {% else %}
+        Consulta el directorio de viajeros, el estado del repositorio y la actividad reciente sin perder de vista lo importante.
+      {% endif %}
+    </p>
+    <div class="dashboard-hero-actions">
+      <a href="{{ url_for('viajero_nuevo') }}" class="btn dashboard-btn-light">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="8" r="4"/>
+          <path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/>
+          <path d="M19 11v6M16 14h6"/>
+        </svg>
+        Registrar viajero
+      </a>
+      <a href="{{ url_for('viajeros_buscar') }}" class="btn dashboard-btn-glass">
+        Buscar viajeros
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="m20 20-4-4"/>
+        </svg>
+      </a>
+    </div>
+  </div>
+
+  <aside class="dashboard-sync-card" aria-label="Estado de Dropbox">
+    <div class="dashboard-sync-heading">
+      <div>
+        <span class="dashboard-sync-overline">REPOSITORIO</span>
+        <h3>Estado de Dropbox</h3>
+      </div>
+      {% if sync_state.get('last_status') == 'error' %}
+        <span class="dashboard-sync-badge issue">Revisar</span>
+      {% elif sync_state.get('last_success') %}
+        <span class="dashboard-sync-badge success">Sincronizado</span>
+      {% elif dropbox_ok %}
+        <span class="dashboard-sync-badge waiting">Listo para iniciar</span>
+      {% else %}
+        <span class="dashboard-sync-badge disabled">Pendiente</span>
+      {% endif %}
+    </div>
+
+    <p class="dashboard-sync-description">
+      {% if sync_state.get('last_status') == 'error' %}
+        El último intento tuvo un problema. Revisa Dropbox; los datos de la última sincronización exitosa se conservan.
+      {% elif sync_state.get('last_success') %}
+        Última sincronización exitosa el {{ sync_state.last_success[:16].replace('T', ' ') }}.
+      {% elif dropbox_ok %}
+        Las credenciales están configuradas. Inicia la sincronización para actualizar el índice.
+      {% else %}
+        Configura las credenciales de Dropbox para habilitar el repositorio.
+      {% endif %}
+    </p>
+
+    <div class="dashboard-sync-facts">
+      <div>
+        <span>Último intento</span>
+        <strong>
+          {% if sync_state.get('last_attempt') %}
+            {{ sync_state.last_attempt[:16].replace('T', ' ') }}
+          {% else %}
+            Sin actividad
+          {% endif %}
+        </strong>
+      </div>
+      <div>
+        <span>Elementos en última carga</span>
+        <strong>
+          {% if sync_state.get('last_success') %}
+            {{ sync_state.last_synced_count }}
+          {% else %}
+            —
+          {% endif %}
+        </strong>
+      </div>
+    </div>
+
+    <a href="{{ url_for('dropbox_ver') }}" class="dashboard-sync-link">
+      Administrar repositorio
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 12h14M13 6l6 6-6 6"/>
+      </svg>
+    </a>
+  </aside>
+</section>
+
+<div class="dashboard-kpis">
 
   <div class="metric-card">
     <div class="metric-top">
       <div>
         <div class="metric-valor">{{ total_viajeros }}</div>
         <div class="metric-label">Viajeros registrados</div>
+        <div class="metric-footnote">Fichas guardadas en SITRAVEL</div>
       </div>
       <div class="metric-icon azul">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -37,7 +119,7 @@
       <div>
         <div class="metric-valor">{{ total_carpetas }}</div>
         <div class="metric-label">Carpetas indexadas</div>
-        <div class="metric-footnote">Work + FDAs, todos los niveles</div>
+        <div class="metric-footnote">Directorios de Work y FDAs</div>
       </div>
       <div class="metric-icon gris">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -50,8 +132,25 @@
   <div class="metric-card">
     <div class="metric-top">
       <div>
+        <div class="metric-valor">{{ total_archivos }}</div>
+        <div class="metric-label">Archivos en repositorio</div>
+        <div class="metric-footnote">Documentos indexados en Dropbox</div>
+      </div>
+      <div class="metric-icon azul">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+          <path d="M14 2v6h6M8 13h8M8 17h8"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-top">
+      <div>
         <div class="metric-valor">{{ archivos_modificados_semana }}</div>
-        <div class="metric-label">Archivos modificados últimos 7 días</div>
+        <div class="metric-label">Actualizados esta semana</div>
+        <div class="metric-footnote">Archivos modificados en 7 días</div>
       </div>
       <div class="metric-icon azul">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -62,180 +161,151 @@
       </div>
     </div>
   </div>
+</div>
 
-  <div class="metric-card">
-    <div class="metric-top">
+<section class="dashboard-shortcuts" aria-label="Accesos rápidos">
+  <a href="{{ url_for('reportes') }}" class="dashboard-shortcut">
+    <span class="dashboard-shortcut-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/>
+      </svg>
+    </span>
+    <span><strong>Reportes</strong><small>Consulta los resúmenes</small></span>
+    <span class="dashboard-shortcut-arrow">→</span>
+  </a>
+  <a href="{{ url_for('dropbox_ver') }}" class="dashboard-shortcut">
+    <span class="dashboard-shortcut-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>
+      </svg>
+    </span>
+    <span><strong>Dropbox</strong><small>Buscar y sincronizar archivos</small></span>
+    <span class="dashboard-shortcut-arrow">→</span>
+  </a>
+  <a href="{{ url_for('exportar_excel') }}" class="dashboard-shortcut">
+    <span class="dashboard-shortcut-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/>
+      </svg>
+    </span>
+    <span><strong>Exportar datos</strong><small>Descarga el listado en Excel</small></span>
+    <span class="dashboard-shortcut-arrow">→</span>
+  </a>
+</section>
+
+<div class="dashboard-section-heading">
+  <div>
+    <span class="dashboard-section-overline">SEGUIMIENTO</span>
+    <h2>Actividad reciente</h2>
+    <p>Movimientos recientes del directorio y del repositorio.</p>
+  </div>
+</div>
+
+<section class="dashboard-activity-grid">
+  <article class="dashboard-panel">
+    <header class="dashboard-panel-heading">
       <div>
-        <div class="metric-label" style="margin-bottom:6px;">Credenciales Dropbox</div>
-        <span class="metric-badge {{ 'ok' if dropbox_ok else 'off' }}">
-          {{ 'Configuradas' if dropbox_ok else 'No configuradas' }}
-        </span>
-        <div class="metric-sync-detail">
-          {% if sync_state.last_status == 'error' %}
-            Último intento fallido
-            {% if sync_state.last_attempt %}
-              · {{ sync_state.last_attempt[:16].replace('T', ' ') }}
-            {% endif %}
-            {% if sync_state.last_success %}
-              · última correcta {{ sync_state.last_success[:16].replace('T', ' ') }}
+        <span class="dashboard-panel-overline">{{ 'DIRECTORIO' if recientes else 'REPOSITORIO' }}</span>
+        <h3>{{ 'Viajeros recientes' if recientes else 'Carpetas recientes' }}</h3>
+        <p>{{ 'Últimas fichas registradas en SITRAVEL' if recientes else 'Carpetas visibles en Dropbox' }}</p>
+      </div>
+      <a href="{{ url_for('viajeros_buscar') if recientes else url_for('dropbox_ver') }}" class="dashboard-panel-link">
+        {{ 'Ver viajeros' if recientes else 'Explorar Dropbox' }}
+      </a>
+    </header>
+
+    <div class="dashboard-activity-list">
+      {% if recientes %}
+        {% for v in recientes[:6] %}
+        <a href="{{ url_for('viajero_detalle', vid=v.id) }}" class="dashboard-activity-row">
+          <span class="dashboard-activity-avatar">{{ (v.nombres or 'V')[:1] }}{{ (v.apellidos or '')[:1] }}</span>
+          <span class="dashboard-activity-copy">
+            <strong>{{ v.nombres }} {{ v.apellidos }}</strong>
+            <small>{{ v.nacionalidad or 'Nacionalidad no registrada' }} · {{ v.telefono or 'Sin teléfono' }}</small>
+          </span>
+          <span class="dashboard-activity-date">{{ v.fecha_registro }}</span>
+          <svg class="dashboard-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6"/>
+          </svg>
+        </a>
+        {% endfor %}
+      {% elif carpetas_recientes %}
+        {% for c in carpetas_recientes[:6] %}
+        <a href="{{ url_for('viajeros_buscar', q=c.name) }}" class="dashboard-activity-row">
+          <span class="dashboard-activity-avatar folder">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+            </svg>
+          </span>
+          <span class="dashboard-activity-copy">
+            <strong>{{ c.name }}</strong>
+            <small class="dashboard-truncate" title="{{ c.path_display }}">{{ c.path_display }}</small>
+          </span>
+          <span class="dashboard-activity-date">
+            {% if c.server_modified and c.server_modified[:10] != '1970-01-01' %}
+              {{ c.server_modified[:10] }}
             {% else %}
-              · sin sincronizaciones correctas
+              —
             {% endif %}
-          {% elif sync_state.last_success %}
-            Última sincronización {{ sync_state.last_success[:16].replace('T', ' ') }}
-            · {{ sync_state.last_synced_count }} elementos procesados
-          {% else %}
-            Sin sincronizaciones registradas
-          {% endif %}
+          </span>
+          <svg class="dashboard-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6"/>
+          </svg>
+        </a>
+        {% endfor %}
+      {% else %}
+        <div class="dashboard-empty-state">
+          <strong>Aún no hay actividad que mostrar</strong>
+          <span>Registra un viajero o sincroniza Dropbox para comenzar.</span>
         </div>
-      </div>
-      <div class="metric-icon {{ 'verde' if dropbox_ok else 'rojo' }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2L2 7l10 5 10-5-10-5z"/>
-          <path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
-        </svg>
-      </div>
+      {% endif %}
     </div>
-  </div>
+  </article>
 
-</div>
+  <article class="dashboard-panel">
+    <header class="dashboard-panel-heading">
+      <div>
+        <span class="dashboard-panel-overline">DROPBOX</span>
+        <h3>Archivos recientes</h3>
+        <p>Últimos archivos modificados en el repositorio</p>
+      </div>
+      <a href="{{ url_for('dropbox_ver') }}" class="dashboard-panel-link">Explorar</a>
+    </header>
 
-<!-- Accesos rápidos -->
-<div class="quick-actions">
-  <a href="{{ url_for('reportes') }}" class="quick-btn">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3 3v18h18"/>
-      <path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>
-    </svg>
-    Ver reportes
-  </a>
-  <a href="{{ url_for('viajeros_buscar') }}" class="quick-btn">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-    </svg>
-    Buscar viajeros
-  </a>
-  <a href="{{ url_for('dropbox_ver') }}" class="quick-btn">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 2L2 7l10 5 10-5-10-5z"/>
-      <path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
-    </svg>
-    Ver Dropbox
-  </a>
-  <a href="{{ url_for('exportar_excel') }}" class="quick-btn">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
-      <polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/>
-    </svg>
-    Descargar Excel
-  </a>
-</div>
-
-<!-- Últimos registros o carpetas recientes de clientes -->
-<div class="card">
-  <div class="card-header">
-    <h2>{{ 'Últimos viajeros registrados' if recientes else 'Carpetas recientes en Dropbox' }}</h2>
-    <a href="{{ url_for('viajeros_buscar') }}" class="btn btn-secondary btn-sm">Buscar</a>
-  </div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        {% if recientes %}
-        <tr>
-          <th>Nombre completo</th>
-          <th>Nacionalidad</th>
-          <th>Teléfono</th>
-          <th>Fecha de registro</th>
-          <th></th>
-        </tr>
-        {% else %}
-        <tr>
-          <th>Carpeta / Cliente</th>
-          <th>Origen</th>
-          <th>Ubicación</th>
-          <th>Fecha</th>
-          <th></th>
-        </tr>
-        {% endif %}
-      </thead>
-      <tbody>
-        {% for v in recientes %}
-        <tr>
-          <td style="font-weight:500;">{{ v.nombres }} {{ v.apellidos }}</td>
-          <td>{{ v.nacionalidad or '—' }}</td>
-          <td>{{ v.telefono or '—' }}</td>
-          <td class="text-muted text-sm">{{ v.fecha_registro }}</td>
-          <td style="text-align:right;">
-            <a href="{{ url_for('viajero_detalle', vid=v.id) }}" class="btn btn-secondary btn-sm">Ver ficha</a>
-          </td>
-        </tr>
-        {% else %}
-          {% for c in carpetas_recientes %}
-          <tr>
-            <td style="font-weight:500;">{{ c.name }}</td>
-            <td>Dropbox</td>
-            <td><span class="ruta-text">{{ c.path_display }}</span></td>
-            <td class="text-muted text-sm">
-              {% if c.server_modified and c.server_modified[:10] != '1970-01-01' %}
-                {{ c.server_modified[:10] }}
-              {% else %}
-                —
-              {% endif %}
-            </td>
-            <td style="text-align:right;">
-              <a href="{{ url_for('viajeros_buscar', q=c.name) }}" class="btn btn-secondary btn-sm">Buscar</a>
-            </td>
-          </tr>
-          {% else %}
-          <tr class="empty-row">
-            <td colspan="5">No hay registros disponibles todavía. <a href="{{ url_for('viajero_nuevo') }}">Registrá el primero</a>.</td>
-          </tr>
-          {% endfor %}
+    <div class="dashboard-activity-list">
+      {% if documentos_word %}
+        {% for doc in documentos_word[:6] %}
+        <a href="{{ url_for('dropbox_descargar', ruta=doc.path_display) }}" class="dashboard-activity-row dashboard-file-row">
+          <span class="dashboard-activity-avatar file">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <path d="M14 2v6h6M8 13h8M8 17h8"/>
+            </svg>
+          </span>
+          <span class="dashboard-activity-copy">
+            <strong>{{ doc.name }}</strong>
+            <small class="dashboard-truncate" title="{{ doc.path_display }}">{{ doc.path_display }}</small>
+          </span>
+          <span class="dashboard-activity-date">
+            {% if doc.server_modified and doc.server_modified[:10] != '1970-01-01' %}
+              {{ doc.server_modified[:10] }}
+            {% else %}
+              —
+            {% endif %}
+          </span>
+          <svg class="dashboard-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6"/>
+          </svg>
+        </a>
         {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-
-<!-- Documentos Word recientes de Dropbox -->
-{% if documentos_word %}
-<div class="card">
-  <div class="card-header">
-    <h2>Documentos recientes en Dropbox</h2>
-    <a href="{{ url_for('dropbox_ver') }}" class="btn btn-secondary btn-sm">Ver Dropbox</a>
-  </div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Archivo</th>
-          <th>Ubicación</th>
-          <th>Última modificación</th>
-          <th style="text-align:right;">Acción</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for doc in documentos_word %}
-        <tr>
-          <td style="font-weight:500;">
-            <span style="color:var(--azul-600);margin-right:6px;">
-              <svg style="width:14px;height:14px;vertical-align:middle;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
-                <polyline points="14,2 14,8 20,8"/>
-              </svg>
-            </span>
-            {{ doc.name }}
-          </td>
-          <td><span class="ruta-text">{{ doc.path_display }}</span></td>
-          <td class="text-muted text-sm">{{ doc.server_modified[:10] }}</td>
-          <td style="text-align:right;">
-            <a href="{{ url_for('dropbox_descargar', ruta=doc.path_display) }}" class="btn btn-secondary btn-sm">Descargar</a>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-</div>
-{% endif %}
+      {% else %}
+        <div class="dashboard-empty-state">
+          <strong>No hay archivos indexados todavía</strong>
+          <span>Abre Dropbox y ejecuta una sincronización para consultar la actividad.</span>
+          <a href="{{ url_for('dropbox_ver') }}">Ir a Dropbox →</a>
+        </div>
+      {% endif %}
+    </div>
+  </article>
+</section>
 {% endblock %}

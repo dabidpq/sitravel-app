@@ -413,6 +413,18 @@ def dashboard():
         (like_work, work_clean, like_fda, fda_clean),
     ).fetchone()[0]
 
+    total_archivos = conn.execute(
+        """SELECT COUNT(*) FROM dropbox_cache
+           WHERE is_folder = 0
+             AND name NOT LIKE '.tmp%'
+             AND name NOT LIKE '.%'
+             AND (
+               lower(path_display) LIKE ? OR lower(path_display) = ?
+               OR lower(path_display) LIKE ? OR lower(path_display) = ?
+             )""",
+        (like_work, work_clean, like_fda, fda_clean),
+    ).fetchone()[0]
+
     archivos_modificados_semana = conn.execute(
         """SELECT COUNT(*) FROM dropbox_cache
            WHERE is_folder = 0
@@ -496,6 +508,7 @@ def dashboard():
         total_viajeros=total_viajeros,
         archivos_modificados_semana=archivos_modificados_semana,
         total_carpetas=total_carpetas,
+        total_archivos=total_archivos,
         recientes=recientes,
         carpetas_recientes=carpetas_recientes,
         documentos_word=documentos_word,
