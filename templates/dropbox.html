@@ -4,12 +4,24 @@
 {% block page_sub %}Repositorio de SITRAVEL{% endblock %}
 
 {% block content %}
+<div class="dropbox-page">
+
+{% with mensajes = get_flashed_messages(with_categories=true) %}
+  {% if mensajes %}
+  <div class="dropbox-flash-messages" role="status">
+    {% for categoria, mensaje in mensajes %}
+      <div class="alert {{ 'alert-success' if categoria == 'success' else 'alert-error' if categoria == 'error' else 'alert-info' }}">
+        {{ mensaje }}
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endwith %}
 
 <!-- Estado + sincronización -->
-<div class="card" style="margin-bottom:20px;">
-  <div class="card-body" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">
-
-    <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+<div class="card dropbox-overview">
+  <div class="card-body dropbox-status-body">
+    <div class="dropbox-status-main">
       {% if result_work.ok and result_fda.ok and not modo_cache %}
         <span class="conn-status ok">
           <span class="dot"></span>Conectado — carpetas accesibles
@@ -27,13 +39,16 @@
           <span class="dot"></span>Sin token de Dropbox configurado
         </span>
       {% endif %}
-      <span class="text-sm text-light">
-        Work: <code>{{ result_work.ruta or '/work' }}</code> &nbsp;·&nbsp;
-        FDAs: <code>{{ result_fda.ruta or '/FDAs' }}</code>
-      </span>
+      <details class="dropbox-root-paths">
+        <summary>Rutas de almacenamiento</summary>
+        <div class="dropbox-root-path-list">
+          <div><strong>Work</strong><code>{{ result_work.ruta or '/work' }}</code></div>
+          <div><strong>FDAs</strong><code>{{ result_fda.ruta or '/FDAs' }}</code></div>
+        </div>
+      </details>
     </div>
 
-    <div style="display:flex;align-items:center;gap:12px;">
+    <div class="dropbox-status-actions">
       <div class="sync-loading" id="syncLoading">
         <div class="spin"></div>
         Sincronizando con Dropbox...
@@ -49,16 +64,19 @@
           Sincronizar
         </button>
       </form>
-      <div id="syncStatusMsg" class="text-sm text-light" style="display:none;"></div>
+      <div id="syncStatusMsg" class="text-sm text-light dropbox-sync-message" style="display:none;"></div>
     </div>
 
   </div>
 </div>
 
 <!-- Búsqueda en Dropbox -->
-<div class="card" style="margin-bottom:20px;">
+<div class="card dropbox-search-card">
   <div class="card-header"><h2>Buscar en Dropbox</h2></div>
-  <form method="GET" action="{{ url_for('dropbox_ver') }}">
+  <form method="GET" action="{{ url_for('dropbox_ver', ruta=ruta_work if ruta_work_relativa else None) }}">
+    {% if filtro_tipo %}<input type="hidden" name="tipo" value="{{ filtro_tipo }}">{% endif %}
+    {% if filtro_desde %}<input type="hidden" name="desde" value="{{ filtro_desde }}">{% endif %}
+    {% if filtro_hasta %}<input type="hidden" name="hasta" value="{{ filtro_hasta }}">{% endif %}
     <div class="search-wrap">
       <div class="search-input-wrap">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -87,7 +105,7 @@
       </div>
     {% else %}
     <div class="table-wrap">
-      <table>
+      <table class="dropbox-mobile-table dropbox-results-table">
         <thead>
           <tr>
             <th>Archivo</th><th>Ruta</th><th>Modificado</th><th>Vista previa</th><th>Acción</th>
@@ -95,13 +113,20 @@
         </thead>
         <tbody>
           {% for f in busqueda.archivos %}
-          <tr>
-            <td style="font-weight:500;">{{ f.nombre }}</td>
-            <td><span class="ruta-text">{{ f.ruta }}</span></td>
+          <tr class="{{ 'dropbox-folder-row' if f.tipo == 'Carpeta' else 'dropbox-file-row' }}">
+            <td class="dropbox-file-name">{{ f.nombre }}</td>
+            <td>
+              <span class="dropbox-route-desktop ruta-text" title="{{ f.ruta }}">{{ f.ruta }}</span>
+              <details class="dropbox-route-mobile">
+                <summary>Ver ruta completa</summary>
+                <code>{{ f.ruta }}</code>
+              </details>
+            </td>
             <td class="text-sm text-muted">{{ f.modificado[:10] if f.modificado else '—' }}</td>
             <td>
               {% if f.tipo != 'Carpeta' and f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
                 <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
+                   data-dropbox-preview data-preview-name="{{ f.nombre }}"
                    href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
               {% else %}
                 <span class="text-light text-sm">No disponible</span>
@@ -127,16 +152,121 @@
   {% endif %}
 </div>
 
+<!-- Filtros de documentos -->
+<div class="card dropbox-filters-card">
+  <div class="card-header">
+    <h2>Filtrar archivos y carpetas</h2>
+    <span class="text-sm text-light">Se aplica a Work, FDAs y resultados de búsqueda</span>
+  </div>
+  <form class="dropbox-filter-form" method="GET" action="{{ url_for('dropbox_ver') }}">
+    {% if ruta_work_relativa %}<input type="hidden" name="ruta" value="{{ ruta_work }}">{% endif %}
+    {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
+    <input type="hidden" name="work_page" value="1">
+    <input type="hidden" name="fda_page" value="1">
+    <label>
+      <span>Tipo</span>
+      <select name="tipo">
+        <option value="" {{ 'selected' if not filtro_tipo else '' }}>Todos</option>
+        <option value="archivo" {{ 'selected' if filtro_tipo == 'archivo' else '' }}>Archivos</option>
+        <option value="carpeta" {{ 'selected' if filtro_tipo == 'carpeta' else '' }}>Carpetas</option>
+      </select>
+    </label>
+    <label>
+      <span>Modificados desde</span>
+      <input type="date" name="desde" value="{{ filtro_desde }}">
+    </label>
+    <label>
+      <span>Modificados hasta</span>
+      <input type="date" name="hasta" value="{{ filtro_hasta }}">
+    </label>
+    <div class="dropbox-filter-actions">
+      <button class="btn btn-primary btn-sm" type="submit">Aplicar filtros</button>
+      <a class="btn btn-secondary btn-sm"
+         href="{{ url_for('dropbox_ver', ruta=ruta_work if ruta_work_relativa else None, q=query or None) }}">
+        Limpiar
+      </a>
+    </div>
+  </form>
+</div>
+
+<!-- Carpetas compartidas de acceso rápido -->
+<div class="card dropbox-quick-access">
+  <div class="card-header">
+    <div>
+      <h2>Acceso rápido</h2>
+      <span class="text-sm text-light">Favoritos y carpetas recientes, compartidos con la agencia</span>
+    </div>
+  </div>
+  <div class="dropbox-quick-access-grid">
+    <section>
+      <h3>Favoritos</h3>
+      {% if carpetas_favoritas %}
+      <ul class="dropbox-shortcut-list">
+        {% for carpeta in carpetas_favoritas %}
+        <li>
+          <a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name }}</a>
+          <form method="POST"
+                action="{{ url_for('dropbox_toggle_favorito', path=carpeta.path, name=carpeta.name, return_ruta=ruta_work, q=query or None, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None, work_page=pagina_work, fda_page=pagina_fda) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="dropbox-shortcut-remove" aria-label="Quitar {{ carpeta.name }} de favoritos">×</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="dropbox-shortcut-empty">Todavía no hay carpetas favoritas.</p>
+      {% endif %}
+    </section>
+    <section>
+      <h3>Recientes</h3>
+      {% if carpetas_recientes %}
+      <ul class="dropbox-shortcut-list">
+        {% for carpeta in carpetas_recientes %}
+        <li>
+          <a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name }}</a>
+          <span>{{ carpeta.accessed_at[:10] }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="dropbox-shortcut-empty">Las carpetas de Work que visites aparecerán aquí.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+
 <!-- Carpetas Work y FDAs -->
-{% for titulo, resultado, archivos in [('Carpeta Work', result_work, archivos_work), ('Carpeta FDAs', result_fda, archivos_fda)] %}
-<div class="card" style="margin-bottom:20px;">
+{% for titulo, resultado, archivos, total_archivos, pagina, total_paginas, enlaces_paginacion, url_anterior, url_siguiente in [
+  ('Carpeta Work', result_work, archivos_work, total_archivos_work, pagina_work, total_paginas_work, enlaces_paginacion_work, url_anterior_work, url_siguiente_work),
+  ('Carpeta FDAs', result_fda, archivos_fda, total_archivos_fda, pagina_fda, total_paginas_fda, enlaces_paginacion_fda, url_anterior_fda, url_siguiente_fda)
+] %}
+{% set area = 'work' if titulo == 'Carpeta Work' else 'fda' %}
+{% set ruta_objetivo = ruta_work if area == 'work' else ruta_fda_raiz %}
+{% set bulk_form_id = 'bulkWorkForm' if area == 'work' else 'bulkFdaForm' %}
+<div class="card dropbox-folder-card">
   <div class="card-header">
     <div>
       <h2>{{ titulo }}</h2>
       {% if titulo == 'Carpeta Work' %}
-      <div class="text-sm text-light" style="margin-top:5px;">
-        <a href="{{ url_for('dropbox_ver') }}">{{ ruta_work_raiz }}</a>
-        {% if ruta_work_relativa %}<span> / {{ ruta_work_relativa }}</span>{% endif %}
+      <div class="dropbox-breadcrumb">
+        <a href="{{ url_for('dropbox_ver') }}">Work</a>
+        {% if ruta_work_relativa %}
+          <span aria-hidden="true">›</span>
+          <strong>{{ ruta_work_relativa.rsplit('/', 1)[-1] }}</strong>
+          <details class="dropbox-full-path">
+            <summary>Ruta completa</summary>
+            <code>{{ ruta_work }}</code>
+          </details>
+        {% endif %}
+        <form class="dropbox-current-favorite" method="POST"
+              action="{{ url_for('dropbox_toggle_favorito', path=ruta_work, name=(ruta_work_relativa.rsplit('/', 1)[-1] if ruta_work_relativa else 'Work'), return_ruta=ruta_work, q=query or None, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None, work_page=pagina_work, fda_page=pagina_fda) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% set work_is_favorite = ruta_work.casefold() in rutas_favoritas %}
+          <button type="submit" aria-label="{{ 'Quitar carpeta de favoritos' if work_is_favorite else 'Agregar carpeta a favoritos' }}"
+                  aria-pressed="{{ 'true' if work_is_favorite else 'false' }}">
+            {{ '★' if work_is_favorite else '☆' }}
+          </button>
+        </form>
       </div>
       {% endif %}
     </div>
@@ -174,8 +304,34 @@
   </div>
   {% endif %}
 
+  {% if dropbox_ok and resultado.ok and resultado.modo == 'real' %}
+  <div class="dropbox-folder-tools">
+    <form id="{{ 'uploadWorkForm' if area == 'work' else 'uploadFdaForm' }}"
+          class="dropbox-upload-form" method="POST" enctype="multipart/form-data"
+          action="{{ url_for('dropbox_subir', area=area, ruta=ruta_objetivo, return_ruta=ruta_work, q=query or None, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None, work_page=pagina_work, fda_page=pagina_fda) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="{{ 'uploadWorkFiles' if area == 'work' else 'uploadFdaFiles' }}">Subir documentos</label>
+      <input id="{{ 'uploadWorkFiles' if area == 'work' else 'uploadFdaFiles' }}"
+             type="file" name="archivos" multiple
+             accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.doc,.docx,.xls,.xlsx,.txt,.csv">
+      <p>PDF, imágenes, Word, Excel, TXT y CSV. Máximo 25 MB por envío.</p>
+      <button class="btn btn-secondary btn-sm" type="submit">Subir a {{ 'Work' if area == 'work' else 'FDAs' }}</button>
+    </form>
+
+    <form id="{{ bulk_form_id }}" class="dropbox-bulk-form" method="POST"
+          data-selection-key="{{ area }}:{{ ruta_objetivo }}:{{ filtro_tipo }}:{{ filtro_desde }}:{{ filtro_hasta }}"
+          action="{{ url_for('dropbox_descargar_lote', area=area, ruta=ruta_objetivo, return_ruta=ruta_work, q=query or None, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None, work_page=pagina_work, fda_page=pagina_fda) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <span class="dropbox-bulk-count" id="{{ 'bulkWorkCount' if area == 'work' else 'bulkFdaCount' }}" aria-live="polite">0 seleccionados</span>
+      <button class="btn btn-primary btn-sm" type="submit">Descargar seleccionados (.zip)</button>
+      <p>Selección entre páginas · máximo 50 archivos y 100 MB por ZIP.</p>
+      <span class="dropbox-bulk-feedback" data-selection-feedback aria-live="polite"></span>
+    </form>
+  </div>
+  {% endif %}
+
   <div class="table-wrap">
-    <table class="sortable-dropbox">
+    <table class="sortable-dropbox dropbox-mobile-table dropbox-file-table">
       <thead>
         <tr>
           <th>Nombre</th><th>Tipo</th><th>Tamaño</th>
@@ -191,16 +347,39 @@
       </thead>
       <tbody>
         {% for f in archivos %}
-        <tr data-modificado="{{ f.modificado or '' }}">
-          <td style="font-weight:500;">
-            {% if titulo == 'Carpeta Work' and f.tipo == 'Carpeta' %}
-              <a href="{{ url_for('dropbox_ver', ruta=f.ruta) }}"
-                 style="color:inherit;text-decoration:underline;text-decoration-style:dotted;">
-                {{ f.nombre }}
-              </a>
-            {% else %}
-              {{ f.nombre }}
-            {% endif %}
+        <tr class="{{ 'dropbox-folder-row' if f.tipo == 'Carpeta' else 'dropbox-file-row' }}"
+            data-modificado="{{ f.modificado or '' }}">
+          <td class="dropbox-file-name">
+            <div class="dropbox-file-name-content">
+              {% if dropbox_ok and resultado.ok and resultado.modo == 'real' and f.tipo != 'Carpeta' %}
+                <input class="dropbox-bulk-checkbox" type="checkbox"
+                       form="{{ bulk_form_id }}" value="{{ f.ruta }}"
+                       aria-label="Seleccionar {{ f.nombre }}"
+                       data-selection-key="{{ area }}:{{ ruta_objetivo }}:{{ filtro_tipo }}:{{ filtro_desde }}:{{ filtro_hasta }}">
+              {% endif %}
+              <span>
+                {% if titulo == 'Carpeta Work' and f.tipo == 'Carpeta' %}
+                  <a href="{{ url_for('dropbox_ver', ruta=f.ruta, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None) }}"
+                     style="color:inherit;text-decoration:underline;text-decoration-style:dotted;">
+                    {{ f.nombre }}
+                  </a>
+                {% else %}
+                  {{ f.nombre }}
+                {% endif %}
+              </span>
+              {% if area == 'work' and f.tipo == 'Carpeta' %}
+                {% set folder_is_favorite = f.ruta.casefold() in rutas_favoritas %}
+                <form class="dropbox-row-favorite" method="POST"
+                      action="{{ url_for('dropbox_toggle_favorito', path=f.ruta, name=f.nombre, return_ruta=ruta_work, q=query or None, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None, work_page=pagina_work, fda_page=pagina_fda) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit"
+                          aria-label="{{ 'Quitar ' ~ f.nombre ~ ' de favoritos' if folder_is_favorite else 'Agregar ' ~ f.nombre ~ ' a favoritos' }}"
+                          aria-pressed="{{ 'true' if folder_is_favorite else 'false' }}">
+                    {{ '★' if folder_is_favorite else '☆' }}
+                  </button>
+                </form>
+              {% endif %}
+            </div>
           </td>
           <td>
             <span class="badge {{ 'badge-gray' if f.tipo == 'Carpeta' else 'badge-blue' }}">
@@ -214,7 +393,8 @@
           <td>
             {% if f.tipo != 'Carpeta' and f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
               <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
-                 href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
+               data-dropbox-preview data-preview-name="{{ f.nombre }}"
+               href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
             {% else %}
               <span class="text-light text-sm">—</span>
             {% endif %}
@@ -230,15 +410,94 @@
         {% else %}
         {% if resultado.ok %}
         <tr class="empty-row">
-          <td colspan="6">La carpeta no tiene archivos ni subcarpetas.</td>
+          <td colspan="6">
+            {% if filtro_tipo or filtro_desde or filtro_hasta %}
+              No hay elementos que coincidan con los filtros.
+            {% else %}
+              La carpeta no tiene archivos ni subcarpetas.
+            {% endif %}
+          </td>
         </tr>
         {% endif %}
         {% endfor %}
       </tbody>
     </table>
   </div>
+
+  {% if total_paginas > 1 %}
+  <nav class="dropbox-pagination" aria-label="Paginación {{ titulo }}">
+    <span class="dropbox-pagination-summary">
+      Mostrando {{ (pagina - 1) * limite_pagina + 1 }}–{{ (pagina - 1) * limite_pagina + archivos|length }}
+      de {{ total_archivos }} elementos
+    </span>
+    <div class="dropbox-pagination-controls">
+      {% if url_anterior %}
+        <a class="btn btn-secondary btn-sm dropbox-page-link" href="{{ url_anterior }}">
+          Anterior
+        </a>
+      {% else %}
+        <span class="btn btn-secondary btn-sm dropbox-page-link" aria-disabled="true">Anterior</span>
+      {% endif %}
+      {% for numero, enlace in enlaces_paginacion %}
+        {% if numero == pagina %}
+          <span class="dropbox-page-number" aria-current="page">{{ numero }}</span>
+        {% else %}
+          <a class="dropbox-page-number" href="{{ enlace }}">{{ numero }}</a>
+        {% endif %}
+      {% endfor %}
+      {% if url_siguiente %}
+        <a class="btn btn-secondary btn-sm dropbox-page-link" href="{{ url_siguiente }}">
+          Siguiente
+        </a>
+      {% else %}
+        <span class="btn btn-secondary btn-sm dropbox-page-link" aria-disabled="true">Siguiente</span>
+      {% endif %}
+    </div>
+  </nav>
+  {% endif %}
 </div>
 {% endfor %}
+
+<div class="card dropbox-history-card">
+  <div class="card-header">
+    <div>
+      <h2>Historial de sincronización</h2>
+      <span class="text-sm text-light">Se conservan los eventos de los últimos 90 días</span>
+    </div>
+  </div>
+  {% if historial_sincronizacion %}
+  <ul class="dropbox-history-list">
+    {% for evento in historial_sincronizacion %}
+    <li>
+      <span class="dropbox-history-status {{ 'is-ok' if evento.status == 'ok' else 'is-running' if evento.status == 'running' else 'is-error' }}">
+        {{ 'Correcta' if evento.status == 'ok' else 'En curso' if evento.status == 'running' else 'Error' }}
+      </span>
+      <div class="dropbox-history-detail">
+        <strong>{{ evento.started_at[:16].replace('T', ' ') }}</strong>
+        <span>{{ evento.synced_count }} elementos sincronizados</span>
+        {% if evento.message and evento.status == 'error' %}
+        <p>{{ evento.message }}</p>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="dropbox-history-empty">Aún no se ha registrado una sincronización.</p>
+  {% endif %}
+</div>
+
+<div class="dropbox-preview-overlay" id="dropboxPreviewOverlay" hidden>
+  <section class="dropbox-preview-dialog" role="dialog" aria-modal="true"
+           aria-labelledby="dropboxPreviewTitle">
+    <header>
+      <h2 id="dropboxPreviewTitle">Vista previa</h2>
+      <button type="button" id="dropboxPreviewClose" aria-label="Cerrar vista previa">×</button>
+    </header>
+    <iframe id="dropboxPreviewFrame" title="Vista previa del documento"></iframe>
+  </section>
+</div>
+</div>
 
 <script>
 (function() {
@@ -273,6 +532,117 @@
       boton.querySelector('span').textContent = direccion === 'desc' ? '↓' : '↑';
       ordenarPorModificacion(tabla, direccion);
     });
+  });
+
+  document.querySelectorAll('.dropbox-bulk-form').forEach(function(form) {
+    const selectionKey = form.dataset.selectionKey;
+    const storageKey = 'sitravel-dropbox-selection:' + selectionKey;
+    const casillas = Array.from(document.querySelectorAll('.dropbox-bulk-checkbox'))
+      .filter(function(casilla) {
+        return casilla.dataset.selectionKey === selectionKey;
+      });
+    const count = form.querySelector('.dropbox-bulk-count');
+    const feedback = form.querySelector('[data-selection-feedback]');
+    let seleccionados = new Set();
+
+    try {
+      const guardados = JSON.parse(sessionStorage.getItem(storageKey) || '[]');
+      if (Array.isArray(guardados)) seleccionados = new Set(guardados);
+    } catch (error) {
+      console.warn('No se pudo restaurar la selección de Dropbox.', error);
+    }
+
+    function actualizarContador() {
+      if (count) count.textContent = seleccionados.size + ' seleccionados';
+    }
+
+    function guardarSeleccion() {
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify(Array.from(seleccionados)));
+        if (feedback) feedback.textContent = '';
+      } catch (error) {
+        if (feedback) {
+          feedback.textContent = 'El navegador no pudo guardar la selección entre páginas.';
+        }
+        console.warn('No se pudo guardar la selección de Dropbox.', error);
+      }
+    }
+
+    casillas.forEach(function(casilla) {
+      casilla.checked = seleccionados.has(casilla.value);
+      casilla.addEventListener('change', function() {
+        if (casilla.checked) {
+          if (!seleccionados.has(casilla.value) && seleccionados.size >= 50) {
+            casilla.checked = false;
+            if (feedback) feedback.textContent = 'Puedes seleccionar hasta 50 archivos.';
+            return;
+          }
+          seleccionados.add(casilla.value);
+        } else {
+          seleccionados.delete(casilla.value);
+        }
+        guardarSeleccion();
+        actualizarContador();
+      });
+    });
+    actualizarContador();
+
+    form.addEventListener('submit', function(event) {
+      if (!seleccionados.size) {
+        event.preventDefault();
+        if (feedback) feedback.textContent = 'Selecciona al menos un archivo.';
+        return;
+      }
+      if (seleccionados.size > 50) {
+        event.preventDefault();
+        if (feedback) feedback.textContent = 'Puedes descargar hasta 50 archivos por ZIP.';
+        return;
+      }
+      seleccionados.forEach(function(ruta) {
+        const campo = document.createElement('input');
+        campo.type = 'hidden';
+        campo.name = 'rutas';
+        campo.value = ruta;
+        form.appendChild(campo);
+      });
+    });
+  });
+
+  const previewOverlay = document.getElementById('dropboxPreviewOverlay');
+  const previewFrame = document.getElementById('dropboxPreviewFrame');
+  const previewTitle = document.getElementById('dropboxPreviewTitle');
+  const previewClose = document.getElementById('dropboxPreviewClose');
+  let previewTrigger = null;
+
+  function cerrarVistaPrevia() {
+    if (!previewOverlay || previewOverlay.hidden) return;
+    previewOverlay.hidden = true;
+    previewFrame.src = 'about:blank';
+    document.body.classList.remove('dropbox-preview-open');
+    if (previewTrigger) previewTrigger.focus();
+  }
+
+  document.querySelectorAll('[data-dropbox-preview]').forEach(function(enlace) {
+    enlace.addEventListener('click', function(event) {
+      if (!previewOverlay || !previewFrame) return;
+      event.preventDefault();
+      previewTrigger = enlace;
+      previewTitle.textContent = enlace.dataset.previewName || 'Vista previa';
+      previewFrame.src = enlace.href;
+      previewOverlay.hidden = false;
+      document.body.classList.add('dropbox-preview-open');
+      previewClose.focus();
+    });
+  });
+
+  if (previewClose) previewClose.addEventListener('click', cerrarVistaPrevia);
+  if (previewOverlay) {
+    previewOverlay.addEventListener('click', function(event) {
+      if (event.target === previewOverlay) cerrarVistaPrevia();
+    });
+  }
+  document.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape') cerrarVistaPrevia();
   });
 })();
 </script>

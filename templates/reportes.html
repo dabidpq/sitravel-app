@@ -10,93 +10,119 @@
 
 {% block content %}
 
-<div class="metrics-grid">
-  <div class="metric-card">
-    <div class="metric-top">
-      <div>
-        <div class="metric-valor">{{ total_work_carpetas }}</div>
-        <div class="metric-label">Carpetas dentro de Work</div>
-        <div class="metric-footnote">{{ work_carpetas_primer_nivel }} directamente en {{ work_root }}</div>
-      </div>
-      <div class="metric-icon azul">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>
-        </svg>
-      </div>
-    </div>
+<section class="report-overview" aria-labelledby="reportOverviewTitle">
+  <div class="report-overview-copy">
+    <span class="report-overview-eyebrow">GESTIÓN DOCUMENTAL</span>
+    <h2 id="reportOverviewTitle">Inventario y actividad</h2>
+    <p>Consulta los documentos en Work y FDAs y filtra los movimientos por área y fecha.</p>
   </div>
 
-  <div class="metric-card">
-    <div class="metric-top">
-      <div>
-        <div class="metric-valor">{{ total_work_archivos }}</div>
-        <div class="metric-label">Archivos en Work</div>
-        <div class="metric-footnote">Inventario completo guardado</div>
-      </div>
-      <div class="metric-icon gris">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
-          <polyline points="14,2 14,8 20,8"/>
-        </svg>
-      </div>
-    </div>
-  </div>
-
-  <div class="metric-card">
-    <div class="metric-top">
-      <div>
-        <div class="metric-valor">{{ total_fda_archivos }}</div>
-        <div class="metric-label">Archivos en FDAs</div>
-        <div class="metric-footnote">Inventario completo guardado</div>
-      </div>
-      <div class="metric-icon azul">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-          <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
-          <line x1="3" y1="10" x2="21" y2="10"/>
-        </svg>
-      </div>
-    </div>
-  </div>
-
-  <div class="metric-card">
-    <div class="metric-top">
-      <div>
-        <div class="metric-label" style="margin-bottom:6px;">Credenciales Dropbox</div>
-        <span class="metric-badge {{ 'ok' if dropbox_ok else 'off' }}">
-          {{ 'Configuradas' if dropbox_ok else 'No configuradas' }}
-        </span>
-        <div class="metric-sync-detail">
-          {% if sync_state.last_status == 'error' %}
-            Último intento fallido
-            {% if sync_state.last_attempt %}
-              · {{ sync_state.last_attempt[:16].replace('T', ' ') }}
-            {% endif %}
-            {% if sync_state.last_success %}
-              · última correcta {{ sync_state.last_success[:16].replace('T', ' ') }}
-            {% else %}
-              · sin sincronizaciones correctas
-            {% endif %}
-          {% elif sync_state.last_success %}
-            Última sincronización {{ sync_state.last_success[:16].replace('T', ' ') }}
-            · {{ sync_state.last_synced_count }} elementos procesados
+  <div class="report-sync-card {% if sync_state.last_status == 'error' %}error{% elif not dropbox_ok %}disabled{% elif sync_state.last_success %}success{% else %}waiting{% endif %}">
+    <span class="report-sync-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2 2 7l10 5 10-5-10-5z"/>
+        <path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>
+      </svg>
+    </span>
+    <div class="report-sync-copy">
+      <span>ESTADO DE DROPBOX</span>
+      {% if sync_state.last_status == 'error' %}
+        <strong>Último intento fallido</strong>
+        <small>
+          {% if sync_state.last_success %}
+            Se conservan los datos de {{ sync_state.last_success[:16].replace('T', ' ') }}.
           {% else %}
-            Sin sincronizaciones registradas
+            No hay una sincronización exitosa registrada.
           {% endif %}
-        </div>
-      </div>
-      <div class="metric-icon {{ 'verde' if dropbox_ok else 'rojo' }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2L2 7l10 5 10-5-10-5z"/>
-          <path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
-        </svg>
-      </div>
+        </small>
+      {% elif not dropbox_ok %}
+        <strong>No configurado</strong>
+        <small>Dropbox no está configurado para este entorno.</small>
+      {% elif sync_state.last_success %}
+        <strong>Sincronización completada</strong>
+        <small>{{ sync_state.last_success[:16].replace('T', ' ') }} · {{ sync_state.last_synced_count }} elementos procesados.</small>
+      {% else %}
+        <strong>Conexión lista</strong>
+        <small>Aún no se ha ejecutado la primera sincronización.</small>
+      {% endif %}
     </div>
   </div>
-</div>
+</section>
+
+<section class="report-metrics" aria-label="Resumen del inventario">
+  <article class="report-metric-card">
+    <div class="report-metric-heading">
+      <span class="report-metric-kicker">CARPETAS · WORK</span>
+      <span class="report-metric-icon folder" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        </svg>
+      </span>
+    </div>
+    <strong class="report-metric-value">{{ total_work_carpetas }}</strong>
+    <span class="report-metric-label">Carpetas indexadas</span>
+    <p class="report-metric-detail">{{ work_carpetas_primer_nivel }} directamente en {{ work_root }}</p>
+  </article>
+
+  <article class="report-metric-card">
+    <div class="report-metric-heading">
+      <span class="report-metric-kicker">ARCHIVOS · WORK</span>
+      <span class="report-metric-icon file" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <path d="M14 2v6h6M8 13h8M8 17h8"/>
+        </svg>
+      </span>
+    </div>
+    <strong class="report-metric-value">{{ total_work_archivos }}</strong>
+    <span class="report-metric-label">Archivos indexados</span>
+    <p class="report-metric-detail">Documentos disponibles en el área Work</p>
+  </article>
+
+  <article class="report-metric-card">
+    <div class="report-metric-heading">
+      <span class="report-metric-kicker">ARCHIVOS · FDAs</span>
+      <span class="report-metric-icon fda" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <path d="M14 2v6h6M8 13h8M8 17h8"/>
+        </svg>
+      </span>
+    </div>
+    <strong class="report-metric-value">{{ total_fda_archivos }}</strong>
+    <span class="report-metric-label">Archivos indexados</span>
+    <p class="report-metric-detail">Documentos disponibles en FDAs</p>
+  </article>
+</section>
 
 <div class="card report-filters">
-  <div class="card-header"><h2>Filtrar actividad documental</h2></div>
+  <header class="card-header report-filter-header">
+    <div class="report-filter-heading">
+      <span class="report-filter-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 5h16M7 12h10m-7 7h4"/>
+          <circle cx="8" cy="5" r="1.5"/><circle cx="16" cy="12" r="1.5"/><circle cx="10" cy="19" r="1.5"/>
+        </svg>
+      </span>
+      <div>
+        <span class="report-filter-eyebrow">CONSULTA PERSONALIZADA</span>
+        <h2>Filtrar actividad documental</h2>
+        <p>Selecciona el área y el período que quieres revisar.</p>
+      </div>
+    </div>
+    <div class="report-filter-scope">
+      <span>Área actual</span>
+      <strong>
+        {% if filtros.area == 'work' %}
+          Work
+        {% elif filtros.area == 'fda' %}
+          FDAs
+        {% else %}
+          Work y FDAs
+        {% endif %}
+      </strong>
+    </div>
+  </header>
   <form method="GET" action="{{ url_for('reportes') }}" class="report-filter-form">
     <label class="report-filter-field">
       <span>Área</span>

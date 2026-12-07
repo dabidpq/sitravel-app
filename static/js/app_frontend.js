@@ -1,21 +1,38 @@
 // ── Sidebar responsive ──────────────────────────────────────
-function toggleSidebar() {
+function setSidebarOpen(isOpen) {
   const sidebar = document.getElementById('sidebar');
   const overlay = document.getElementById('sidebarOverlay');
   if (!sidebar) return;
-  sidebar.classList.toggle('open');
-  if (overlay) overlay.classList.toggle('open');
-  document.body.style.overflow = sidebar.classList.contains('open') ? 'hidden' : '';
+  sidebar.classList.toggle('open', isOpen);
+  if (overlay) overlay.classList.toggle('open', isOpen);
+  const menuBtn = document.getElementById('menuBtn');
+  if (menuBtn) {
+    menuBtn.setAttribute('aria-expanded', String(isOpen));
+    menuBtn.setAttribute('aria-label', isOpen ? 'Cerrar menú de navegación' : 'Abrir menú de navegación');
+  }
+  document.body.style.overflow = isOpen ? 'hidden' : '';
 }
+
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  if (sidebar) setSidebarOpen(!sidebar.classList.contains('open'));
+}
+
+document.addEventListener('keydown', function(event) {
+  if (event.key === 'Escape') {
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar && sidebar.classList.contains('open')) {
+      setSidebarOpen(false);
+      const menuBtn = document.getElementById('menuBtn');
+      if (menuBtn) menuBtn.focus();
+    }
+  }
+});
 
 // Cerrar sidebar al cambiar a pantalla grande
 window.addEventListener('resize', function() {
   if (window.innerWidth > 768) {
-    const sidebar = document.getElementById('sidebar');
-    const overlay = document.getElementById('sidebarOverlay');
-    if (sidebar) sidebar.classList.remove('open');
-    if (overlay) overlay.classList.remove('open');
-    document.body.style.overflow = '';
+    setSidebarOpen(false);
   }
 });
 
@@ -42,6 +59,38 @@ document.addEventListener('DOMContentLoaded', function() {
     setDropboxConfiguration(true, 'Dropbox configurado');
   } else if (dbxAttr === 'false') {
     setDropboxConfiguration(false, 'Dropbox sin credenciales');
+  }
+
+  const cookieNotice = document.getElementById('cookieNotice');
+  if (cookieNotice) {
+    const dismissCookieNotice = document.getElementById('dismissCookieNotice');
+    let noticeDismissed = false;
+    try {
+      noticeDismissed = sessionStorage.getItem('sitravel-cookie-notice-dismissed') === 'true';
+    } catch (error) {
+      console.warn('No se pudo leer la preferencia del aviso de cookies.', error);
+    }
+
+    if (noticeDismissed) cookieNotice.hidden = true;
+
+    if (dismissCookieNotice) {
+      dismissCookieNotice.addEventListener('click', function() {
+        cookieNotice.hidden = true;
+        try {
+          sessionStorage.setItem('sitravel-cookie-notice-dismissed', 'true');
+        } catch (error) {
+          console.warn('No se pudo guardar la preferencia del aviso de cookies.', error);
+        }
+      });
+    }
+
+    document.querySelectorAll('[data-cookie-open]').forEach(function(button) {
+      button.addEventListener('click', function() {
+        cookieNotice.hidden = false;
+        const details = document.getElementById('cookieNoticeDetails');
+        if (details) details.open = true;
+      });
+    });
   }
 
   // Interceptar envío de sincronización manual para mostrar estado sin JSON crudo
@@ -73,6 +122,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
         if (resp.ok && data.status === 'ok') {
           setTimeout(() => window.location.reload(), 700);
+        } else if (data.status === 'error') {
+          setTimeout(() => window.location.reload(), 1200);
         }
       } catch (err) {
         if (btn) btn.disabled = false;

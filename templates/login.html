@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="login-document">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1d36">
+  <meta name="robots" content="noindex, nofollow">
   <title>SITRAVEL — Iniciar sesión</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
 </head>
 <body class="login-page">
@@ -59,11 +62,17 @@
   <div class="login-form-side">
     <div class="login-box">
 
-      <div class="login-logo-sm">
-        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-          <path d="M12 2L3 7v10l9 5 9-5V7L12 2z" fill="white" opacity="0.9"/>
-          <path d="M12 2L3 7l9 5 9-5-9-5z" fill="white"/>
-        </svg>
+      <div class="login-brand">
+        <div class="login-logo-sm" aria-hidden="true">
+          <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 2L3 7v10l9 5 9-5V7L12 2z" fill="white" opacity="0.9"/>
+            <path d="M12 2L3 7l9 5 9-5-9-5z" fill="white"/>
+          </svg>
+        </div>
+        <div class="login-brand-copy">
+          <strong>SITRAVEL</strong>
+          <span>Gestión de viajes y documentos</span>
+        </div>
       </div>
 
       <h2>Bienvenido</h2>
@@ -98,6 +107,10 @@
       <p class="login-footer">
         Sistema de uso interno · SITRAVEL Agencia de Viajes · v1.0
       </p>
+      <details class="login-cookie-info">
+        <summary>Información sobre cookies</summary>
+        <p>Usamos una cookie técnica para mantener tu sesión y proteger los formularios. No utilizamos cookies de publicidad ni de analítica.</p>
+      </details>
     </div>
   </div>
 

@@ -81,6 +81,207 @@ def init_dropbox_cache_table() -> None:
         conn.commit()
 
 
+def init_dropbox_feature_tables() -> None:
+    """Crea tablas de funciones auxiliares del repositorio Dropbox."""
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    with closing(get_db_connection()) as conn:
+        with conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS dropbox_favorite_folders (
+                    path TEXT PRIMARY KEY COLLATE NOCASE,
+                    name TEXT NOT NULL,
+                    added_by INTEGER,
+                    added_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS dropbox_recent_folders (
+                    path TEXT PRIMARY KEY COLLATE NOCASE,
+                    name TEXT NOT NULL,
+                    accessed_by INTEGER,
+                    accessed_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS dropbox_sync_history (
+                    job_id TEXT PRIMARY KEY,
+                    started_at TEXT NOT NULL,
+                    completed_at TEXT,
+                    status TEXT NOT NULL,
+                    synced_count INTEGER NOT NULL DEFAULT 0,
+                    message TEXT,
+                    started_by INTEGER
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_dropbox_sync_history_started
+                ON dropbox_sync_history(started_at DESC)
+                """
+            )
+
+
+def toggle_dropbox_favorite(path: str, name: str, user_id: int) -> bool:
+    path = (path or "").strip().rstrip("/")
+    name = (name or "").strip() or path.rsplit("/", 1)[-1]
+    timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    with closing(get_db_connection()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        favorite = conn.execute(
+            "SELECT 1 FROM dropbox_favorite_folders WHERE path = ?",
+            (path,),
+        ).fetchone()
+        if favorite:
+            conn.execute("DELETE FROM dropbox_favorite_folders WHERE path = ?", (path,))
+            conn.commit()
+            return False
+
+        conn.execute(
+            """
+            INSERT INTO dropbox_favorite_folders (path, name, added_by, added_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (path, name, user_id, timestamp),
+        )
+        conn.commit()
+        return True
+
+
+def get_dropbox_favorites(limite: int = 50) -> List[Dict]:
+    limite = min(max(int(limite), 1), 100)
+    with closing(get_db_connection()) as conn:
+        rows = conn.execute(
+            """
+            SELECT path, name, added_at
+            FROM dropbox_favorite_folders
+            ORDER BY name COLLATE NOCASE, path COLLATE NOCASE
+            LIMIT ?
+            """,
+            (limite,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_dropbox_favorite_paths() -> set:
+    with closing(get_db_connection()) as conn:
+        rows = conn.execute(
+            "SELECT path FROM dropbox_favorite_folders"
+        ).fetchall()
+    return {row["path"].casefold() for row in rows}
+
+
+def save_dropbox_recent_folder(path: str, name: str, user_id: int) -> None:
+    path = (path or "").strip().rstrip("/")
+    name = (name or "").strip() or path.rsplit("/", 1)[-1]
+    timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    with closing(get_db_connection()) as conn:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO dropbox_recent_folders (
+                    path, name, accessed_by, accessed_at
+                ) VALUES (?, ?, ?, ?)
+                ON CONFLICT(path) DO UPDATE SET
+                    name = excluded.name,
+                    accessed_by = excluded.accessed_by,
+                    accessed_at = excluded.accessed_at
+                """,
+                (path, name, user_id, timestamp),
+            )
+            conn.execute(
+                """
+                DELETE FROM dropbox_recent_folders
+                WHERE path NOT IN (
+                    SELECT path FROM dropbox_recent_folders
+                    ORDER BY accessed_at DESC LIMIT 50
+                )
+                """
+            )
+
+
+def get_dropbox_recent_folders(limite: int = 10) -> List[Dict]:
+    limite = min(max(int(limite), 1), 50)
+    with closing(get_db_connection()) as conn:
+        rows = conn.execute(
+            """
+            SELECT path, name, accessed_at
+            FROM dropbox_recent_folders
+            ORDER BY accessed_at DESC
+            LIMIT ?
+            """,
+            (limite,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def start_dropbox_sync_history(job_id: str, user_id: int) -> None:
+    timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    with closing(get_db_connection()) as conn:
+        with conn:
+            conn.execute(
+                "DELETE FROM dropbox_sync_history WHERE datetime(started_at) < datetime('now', '-90 days')"
+            )
+            conn.execute(
+                """
+                INSERT INTO dropbox_sync_history (
+                    job_id, started_at, status, started_by
+                ) VALUES (?, ?, 'running', ?)
+                """,
+                (job_id, timestamp, user_id),
+            )
+
+
+def finish_dropbox_sync_history(
+    job_id: str,
+    status: str,
+    synced_count: int = 0,
+    message: str = "",
+) -> None:
+    if status not in {"ok", "error"}:
+        raise ValueError("El estado de sincronización debe ser 'ok' o 'error'.")
+    timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+    with closing(get_db_connection()) as conn:
+        with conn:
+            cursor = conn.execute(
+                """
+                UPDATE dropbox_sync_history
+                SET completed_at = ?, status = ?, synced_count = ?, message = ?
+                WHERE job_id = ?
+                """,
+                (
+                    timestamp,
+                    status,
+                    max(0, int(synced_count)),
+                    (message or "")[:1000],
+                    job_id,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise LookupError("No se encontró el inicio de la sincronización de Dropbox.")
+
+
+def get_dropbox_sync_history(limite: int = 10) -> List[Dict]:
+    limite = min(max(int(limite), 1), 50)
+    with closing(get_db_connection()) as conn:
+        rows = conn.execute(
+            """
+            SELECT started_at, completed_at, status, synced_count, message
+            FROM dropbox_sync_history
+            WHERE datetime(started_at) >= datetime('now', '-90 days')
+            ORDER BY started_at DESC
+            LIMIT ?
+            """,
+            (limite,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def save_dropbox_sync_state(status: str, synced_count: int = 0) -> None:
     if status not in {"ok", "error"}:
         raise ValueError("El estado de sincronización debe ser 'ok' o 'error'.")

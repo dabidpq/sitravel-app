@@ -1,4 +1,15 @@
-from flask import Flask, abort, render_template, request, redirect, url_for, session, jsonify, send_file
+from flask import (
+    Flask,
+    abort,
+    flash,
+    render_template,
+    request,
+    redirect,
+    url_for,
+    session,
+    jsonify,
+    send_file,
+)
 from functools import lru_cache, wraps
 from flask_wtf.csrf import CSRFProtect
 from openpyxl import Workbook
@@ -10,11 +21,20 @@ from database import (
     init_db,
     get_connection,
     init_dropbox_cache_table,
+    init_dropbox_feature_tables,
     upsert_dropbox_entries,
     query_dropbox_local,
     query_dropbox_carpetas_local,
     query_clientes_dropbox,
     get_dropbox_sync_state,
+    get_dropbox_sync_history,
+    get_dropbox_favorites,
+    get_dropbox_favorite_paths,
+    get_dropbox_recent_folders,
+    save_dropbox_recent_folder,
+    start_dropbox_sync_history,
+    finish_dropbox_sync_history,
+    toggle_dropbox_favorite,
     save_dropbox_sync_state,
     eliminar_rutas_dropbox_cache,
 )
@@ -24,10 +44,14 @@ import csv
 import io
 import os
 import re
+import tempfile
 import threading
 import time
 import unicodedata
 import uuid
+import zipfile
+
+DROPBOX_UPLOAD_MAX_BYTES = 25 * 1024 * 1024
 
 app = Flask(__name__)
 app.config.update(
@@ -36,12 +60,13 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=Config.SESSION_COOKIE_HTTPONLY,
     SESSION_COOKIE_SAMESITE=Config.SESSION_COOKIE_SAMESITE,
     SESSION_COOKIE_SECURE=Config.SESSION_COOKIE_SECURE,
-    MAX_CONTENT_LENGTH=25 * 1024 * 1024,
+    MAX_CONTENT_LENGTH=DROPBOX_UPLOAD_MAX_BYTES,
 )
 CSRFProtect(app)
 
 init_db(Config.INITIAL_ADMIN_EMAIL, Config.INITIAL_ADMIN_PASSWORD)
 init_dropbox_cache_table()
+init_dropbox_feature_tables()
 
 
 @app.errorhandler(413)
@@ -50,6 +75,12 @@ def archivo_demasiado_grande(_error):
 
 dropbox_sync_jobs = {}
 dropbox_sync_jobs_lock = threading.Lock()
+DROPBOX_UPLOAD_EXTENSIONS = {
+    ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+    ".doc", ".docx", ".xls", ".xlsx", ".txt", ".csv",
+}
+DROPBOX_ZIP_MAX_FILES = 50
+DROPBOX_ZIP_MAX_BYTES = 100 * 1024 * 1024
 
 _MESES_FECHA_NOMBRE = {
     "ene": 1, "enero": 1,
@@ -84,6 +115,15 @@ def _ejecutar_sincronizacion_dropbox(job_id):
         stats = service.sincronizar_todo_a_sqlite()
         sincronizados = stats.get("sincronizados", 0) if isinstance(stats, dict) else stats
         save_dropbox_sync_state("ok", sincronizados)
+        try:
+            finish_dropbox_sync_history(
+                job_id,
+                "ok",
+                sincronizados,
+                f"Sincronizados: {sincronizados}",
+            )
+        except Exception:
+            app.logger.exception("No se pudo guardar el historial de sincronización de Dropbox.")
         with dropbox_sync_jobs_lock:
             dropbox_sync_jobs[job_id] = {
                 "status": "ok",
@@ -95,6 +135,10 @@ def _ejecutar_sincronizacion_dropbox(job_id):
             save_dropbox_sync_state("error")
         except Exception:
             app.logger.exception("No se pudo guardar el estado de sincronización de Dropbox.")
+        try:
+            finish_dropbox_sync_history(job_id, "error", message=str(e))
+        except Exception:
+            app.logger.exception("No se pudo guardar el error en el historial de Dropbox.")
         with dropbox_sync_jobs_lock:
             dropbox_sync_jobs[job_id] = {
                 "status": "error",
@@ -302,6 +346,20 @@ def _es_ruta_permitida(path_str: str) -> bool:
         or p.startswith(work_clean + "/")
         or p == fda_clean
         or p.startswith(fda_clean + "/")
+    )
+
+
+def _ruta_dropbox_bajo_raiz(path_str: str, raiz: str) -> bool:
+    ruta = (path_str or "").strip().rstrip("/")
+    raiz_normalizada = (raiz or "").strip().rstrip("/").casefold()
+    ruta_normalizada = ruta.casefold()
+    return (
+        ruta.startswith("/")
+        and not any(segmento in {".", ".."} for segmento in ruta.split("/"))
+        and (
+            ruta_normalizada == raiz_normalizada
+            or ruta_normalizada.startswith(raiz_normalizada + "/")
+        )
     )
 
 
@@ -1125,9 +1183,98 @@ def dropbox_ver():
 
     result_work = dropbox_service.listar_carpeta(ruta_work)
     result_fda = dropbox_service.listar_carpeta(dropbox_service.folder_fda)
+    ruta_fda_raiz = (
+        result_fda.get("ruta")
+        or dropbox_service.folder_fda
+        or "/FDAs"
+    )
     modo_cache = (
         result_work.get("modo") == "cache" or result_fda.get("modo") == "cache"
     )
+
+    filtro_tipo = request.args.get("tipo", "").strip().casefold()
+    if filtro_tipo not in {"", "archivo", "carpeta"}:
+        abort(400, description="El tipo de archivo seleccionado no es válido.")
+
+    fecha_desde = request.args.get("desde", "").strip()
+    fecha_hasta = request.args.get("hasta", "").strip()
+    try:
+        desde_date = date.fromisoformat(fecha_desde) if fecha_desde else None
+        hasta_date = date.fromisoformat(fecha_hasta) if fecha_hasta else None
+    except ValueError:
+        abort(400, description="Las fechas del filtro no son válidas.")
+    if desde_date and hasta_date and desde_date > hasta_date:
+        abort(400, description="La fecha inicial no puede ser posterior a la fecha final.")
+
+    def filtrar_archivos(archivos):
+        filtrados = []
+        for archivo in archivos:
+            es_carpeta = archivo.get("tipo") == "Carpeta"
+            if filtro_tipo == "carpeta" and not es_carpeta:
+                continue
+            if filtro_tipo == "archivo" and es_carpeta:
+                continue
+
+            fecha_modificacion = (archivo.get("modificado") or "")[:10]
+            if fecha_desde and (
+                not fecha_modificacion or fecha_modificacion < fecha_desde.isoformat()
+            ):
+                continue
+            if fecha_hasta and (
+                not fecha_modificacion or fecha_modificacion > fecha_hasta.isoformat()
+            ):
+                continue
+            filtrados.append(archivo)
+        return filtrados
+
+    archivos_work_filtrados = filtrar_archivos(
+        result_work.get("archivos", [])
+    )
+    archivos_fda_filtrados = filtrar_archivos(
+        result_fda.get("archivos", [])
+    )
+
+    limite_pagina = 20
+
+    def paginar_archivos(archivos, parametro):
+        total = len(archivos)
+        total_paginas = max(1, (total + limite_pagina - 1) // limite_pagina)
+        pagina = request.args.get(parametro, type=int) or 1
+        pagina = min(max(pagina, 1), total_paginas)
+        inicio = (pagina - 1) * limite_pagina
+        return (
+            archivos[inicio:inicio + limite_pagina],
+            pagina,
+            total_paginas,
+            total,
+        )
+
+    def url_pagina(parametro, pagina):
+        parametros = request.args.to_dict()
+        parametros[parametro] = pagina
+        return url_for("dropbox_ver", **parametros)
+
+    def enlaces_paginacion(parametro, pagina, total_paginas):
+        primera = max(1, pagina - 1)
+        ultima = min(total_paginas, pagina + 1)
+        return [
+            (numero, url_pagina(parametro, numero))
+            for numero in range(primera, ultima + 1)
+        ]
+
+    (
+        archivos_work,
+        pagina_work,
+        total_paginas_work,
+        total_archivos_work,
+    ) = paginar_archivos(archivos_work_filtrados, "work_page")
+    (
+        archivos_fda,
+        pagina_fda,
+        total_paginas_fda,
+        total_archivos_fda,
+    ) = paginar_archivos(archivos_fda_filtrados, "fda_page")
+
     q = request.args.get("q", "").strip()
     if q:
         locales = [
@@ -1143,23 +1290,86 @@ def dropbox_ver():
                 f.get("path_display") or f.get("path_lower") or ""
             )
         ]
+        locales = filtrar_archivos(locales)
         busqueda = {"ok": True, "archivos": locales, "mensaje": None}
     else:
         busqueda = {"ok": True, "archivos": [], "mensaje": None}
 
+    if ruta_work_relativa and result_work.get("ok"):
+        save_dropbox_recent_folder(
+            ruta_work,
+            ruta_work_relativa.rsplit("/", 1)[-1],
+            session["usuario_id"],
+        )
+
+    ruta_work_normalizada_raiz = ruta_work_raiz.rstrip("/").casefold()
+    carpetas_favoritas = [
+        carpeta
+        for carpeta in get_dropbox_favorites()
+        if (
+            carpeta["path"].casefold() == ruta_work_normalizada_raiz
+            or carpeta["path"].casefold().startswith(ruta_work_normalizada_raiz + "/")
+        )
+    ]
+    recientes_work = [
+        carpeta
+        for carpeta in get_dropbox_recent_folders()
+        if (
+            carpeta["path"].casefold() == ruta_work_normalizada_raiz
+            or carpeta["path"].casefold().startswith(ruta_work_normalizada_raiz + "/")
+        )
+    ]
+
     return render_template(
         "dropbox.html",
-        archivos_work=result_work.get("archivos", []),
-        archivos_fda=result_fda.get("archivos", []),
+        archivos_work=archivos_work,
+        archivos_fda=archivos_fda,
         result_work=result_work,
         result_fda=result_fda,
         modo_cache=modo_cache,
         ruta_work=ruta_work,
         ruta_work_raiz=ruta_work_raiz,
         ruta_work_relativa=ruta_work_relativa,
+        ruta_fda_raiz=ruta_fda_raiz,
+        filtro_tipo=filtro_tipo,
+        filtro_desde=fecha_desde,
+        filtro_hasta=fecha_hasta,
+        limite_pagina=limite_pagina,
+        pagina_work=pagina_work,
+        total_paginas_work=total_paginas_work,
+        total_archivos_work=total_archivos_work,
+        enlaces_paginacion_work=enlaces_paginacion(
+            "work_page", pagina_work, total_paginas_work
+        ),
+        url_anterior_work=(
+            url_pagina("work_page", pagina_work - 1) if pagina_work > 1 else None
+        ),
+        url_siguiente_work=(
+            url_pagina("work_page", pagina_work + 1)
+            if pagina_work < total_paginas_work
+            else None
+        ),
+        pagina_fda=pagina_fda,
+        total_paginas_fda=total_paginas_fda,
+        total_archivos_fda=total_archivos_fda,
+        enlaces_paginacion_fda=enlaces_paginacion(
+            "fda_page", pagina_fda, total_paginas_fda
+        ),
+        url_anterior_fda=(
+            url_pagina("fda_page", pagina_fda - 1) if pagina_fda > 1 else None
+        ),
+        url_siguiente_fda=(
+            url_pagina("fda_page", pagina_fda + 1)
+            if pagina_fda < total_paginas_fda
+            else None
+        ),
         dropbox_ok=dropbox_service.disponible,
         query=q,
         busqueda=busqueda,
+        carpetas_favoritas=carpetas_favoritas,
+        rutas_favoritas=get_dropbox_favorite_paths(),
+        carpetas_recientes=recientes_work,
+        historial_sincronizacion=get_dropbox_sync_history(),
     )
 
 
@@ -1183,6 +1393,7 @@ def sincronizar_dropbox_api():
                 }), 409
 
         job_id = uuid.uuid4().hex
+        start_dropbox_sync_history(job_id, session["usuario_id"])
         dropbox_sync_jobs[job_id] = {
             "status": "running",
             "mensaje": "Sincronizando con Dropbox...",
@@ -1275,6 +1486,249 @@ def dropbox_descargar():
         )
     except Exception as e:
         return f"No se pudo descargar el archivo de Dropbox: {str(e)}", 400
+
+
+def _redirect_dropbox_after_action(reset_area=None):
+    work_root = (dropbox_service.folder_work or "/work").strip().rstrip("/") or "/"
+    ruta_retorno = request.args.get("return_ruta", work_root).strip().rstrip("/") or "/"
+    if not _ruta_dropbox_bajo_raiz(ruta_retorno, work_root):
+        ruta_retorno = work_root
+
+    parametros = {}
+    if ruta_retorno.casefold() != work_root.casefold():
+        parametros["ruta"] = ruta_retorno
+    for key in ("q", "tipo", "desde", "hasta"):
+        value = request.args.get(key, "").strip()
+        if value:
+            parametros[key] = value
+    for key in ("work_page", "fda_page"):
+        page = request.args.get(key, type=int)
+        if page and page > 1:
+            parametros[key] = page
+
+    if reset_area == "work":
+        parametros["work_page"] = 1
+    elif reset_area == "fda":
+        parametros["fda_page"] = 1
+    return redirect(url_for("dropbox_ver", **parametros))
+
+
+@app.route("/dropbox/favorito/toggle", methods=["POST"])
+@login_required
+def dropbox_toggle_favorito():
+    ruta = request.args.get("path", "").strip().rstrip("/")
+    work_root = (dropbox_service.folder_work or "/work").strip().rstrip("/") or "/"
+    if not _ruta_dropbox_bajo_raiz(ruta, work_root):
+        abort(400, description="La carpeta seleccionada no pertenece a Work.")
+
+    nombre = request.args.get("name", "").strip() or ruta.rsplit("/", 1)[-1]
+    agregada = toggle_dropbox_favorite(ruta, nombre, session["usuario_id"])
+    flash(
+        "Carpeta agregada a Favoritos compartidos."
+        if agregada
+        else "Carpeta quitada de Favoritos compartidos.",
+        "success",
+    )
+    return _redirect_dropbox_after_action()
+
+
+@app.route("/dropbox/subir", methods=["POST"])
+@login_required
+def dropbox_subir():
+    area = request.args.get("area", "").strip().casefold()
+    ruta = request.args.get("ruta", "").strip().rstrip("/")
+    work_root = (dropbox_service.folder_work or "/work").strip().rstrip("/") or "/"
+    fda_root = (dropbox_service.folder_fda or "/FDAs").strip().rstrip("/") or "/"
+
+    if area == "work":
+        if not _ruta_dropbox_bajo_raiz(ruta, work_root):
+            abort(400, description="La carpeta de destino no pertenece a Work.")
+    elif area == "fda":
+        if ruta.casefold() != fda_root.casefold():
+            abort(400, description="La carpeta de destino de FDAs no es válida.")
+        ruta = fda_root
+    else:
+        abort(400, description="El área de Dropbox seleccionada no es válida.")
+
+    if not dropbox_service.disponible:
+        flash("Dropbox no está conectado; no se subieron archivos.", "error")
+        return _redirect_dropbox_after_action()
+
+    archivos_subida = [
+        archivo for archivo in request.files.getlist("archivos")
+        if archivo and archivo.filename
+    ]
+    if not archivos_subida:
+        flash("Selecciona al menos un archivo para subir.", "error")
+        return _redirect_dropbox_after_action()
+
+    preparados = []
+    total_bytes = 0
+    for archivo in archivos_subida:
+        nombre = _limpiar_nombre_dropbox(archivo.filename)
+        extension = os.path.splitext(nombre)[1].casefold()
+        if extension not in DROPBOX_UPLOAD_EXTENSIONS:
+            flash(
+                f"Formato no permitido para «{nombre}». No se subió ningún archivo.",
+                "error",
+            )
+            return _redirect_dropbox_after_action()
+        contenido = archivo.read()
+        if not contenido:
+            flash(f"El archivo «{nombre}» está vacío.", "error")
+            return _redirect_dropbox_after_action()
+        total_bytes += len(contenido)
+        if total_bytes > DROPBOX_UPLOAD_MAX_BYTES:
+            flash("El total de archivos seleccionados supera 25 MB.", "error")
+            return _redirect_dropbox_after_action()
+        preparados.append((nombre, contenido))
+
+    carpeta_resultado = dropbox_service.listar_carpeta(ruta)
+    if (
+        not carpeta_resultado.get("ok")
+        or carpeta_resultado.get("modo") != "real"
+    ):
+        flash("No se pudo validar la carpeta de destino en Dropbox.", "error")
+        return _redirect_dropbox_after_action()
+
+    subidos = 0
+    entradas_cache = []
+    for nombre, contenido in preparados:
+        resultado = dropbox_service.subir_en_carpeta(ruta, nombre, contenido)
+        if not resultado.get("ok"):
+            app.logger.error(
+                "No se pudo subir %s a Dropbox: %s",
+                nombre,
+                resultado.get("mensaje", "error desconocido"),
+            )
+            flash(
+                f"Se subieron {subidos} de {len(preparados)} archivos. "
+                f"No se pudo subir «{nombre}»: {resultado.get('mensaje', 'error desconocido')}",
+                "error",
+            )
+            break
+
+        ruta_final = resultado["ruta_dropbox"]
+        entradas_cache.append({
+            "dropbox_id": resultado["dropbox_id"],
+            "name": resultado["nombre_archivo"],
+            "path_lower": ruta_final.casefold(),
+            "path_display": ruta_final,
+            "size": resultado["size"],
+            "server_modified": resultado["server_modified"],
+            "is_folder": 0,
+        })
+        subidos += 1
+
+    if entradas_cache:
+        try:
+            upsert_dropbox_entries(entradas_cache)
+        except Exception:
+            app.logger.exception("No se pudo actualizar la caché tras subir archivos a Dropbox.")
+            flash(
+                "Los archivos se subieron, pero el índice local no pudo actualizarse. "
+                "Ejecuta una sincronización.",
+                "warning",
+            )
+
+    if subidos == len(preparados):
+        flash(f"Se subieron {subidos} archivos a Dropbox.", "success")
+    return _redirect_dropbox_after_action(reset_area=area)
+
+
+@app.route("/dropbox/descargar-zip", methods=["POST"])
+@login_required
+def dropbox_descargar_lote():
+    area = request.args.get("area", "").strip().casefold()
+    ruta = request.args.get("ruta", "").strip().rstrip("/")
+    work_root = (dropbox_service.folder_work or "/work").strip().rstrip("/") or "/"
+    fda_root = (dropbox_service.folder_fda or "/FDAs").strip().rstrip("/") or "/"
+
+    if area == "work" and _ruta_dropbox_bajo_raiz(ruta, work_root):
+        carpeta = ruta
+    elif area == "fda" and ruta.casefold() == fda_root.casefold():
+        carpeta = fda_root
+    else:
+        abort(400, description="La carpeta seleccionada para descargar no es válida.")
+
+    rutas = list(dict.fromkeys(
+        ruta.strip().rstrip("/")
+        for ruta in request.form.getlist("rutas")
+        if ruta and ruta.strip()
+    ))
+    if not rutas:
+        flash("Selecciona al menos un archivo para descargar.", "error")
+        return _redirect_dropbox_after_action()
+    if len(rutas) > DROPBOX_ZIP_MAX_FILES:
+        flash(
+            f"El límite por ZIP es de {DROPBOX_ZIP_MAX_FILES} archivos seleccionados.",
+            "error",
+        )
+        return _redirect_dropbox_after_action()
+
+    for ruta_archivo in rutas:
+        ruta_archivo = (ruta_archivo or "").strip().rstrip("/")
+        if (
+            not _es_ruta_permitida(ruta_archivo)
+            or any(segmento in {".", ".."} for segmento in ruta_archivo.split("/"))
+            or (ruta_archivo.rsplit("/", 1)[0] or "/").casefold() != carpeta.casefold()
+        ):
+            abort(400, description="La selección contiene una ruta no permitida.")
+
+    if not dropbox_service.disponible:
+        flash("Dropbox no está conectado; no se creó el ZIP.", "error")
+        return _redirect_dropbox_after_action()
+
+    archivo_zip = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b")
+    total_bytes = 0
+    supera_limite = False
+    try:
+        with zipfile.ZipFile(
+            archivo_zip,
+            mode="w",
+            compression=zipfile.ZIP_DEFLATED,
+        ) as paquete:
+            for ruta_archivo in rutas:
+                nombre, contenido = dropbox_service.descargar_archivo(
+                    ruta_archivo,
+                    limite_bytes=DROPBOX_ZIP_MAX_BYTES - total_bytes,
+                )
+                total_bytes += len(contenido)
+                if total_bytes > DROPBOX_ZIP_MAX_BYTES:
+                    supera_limite = True
+                    break
+                nombre_zip = "/".join(
+                    _limpiar_nombre_dropbox(segmento)
+                    for segmento in ruta_archivo.strip("/").split("/")
+                )
+                paquete.writestr(nombre_zip, contenido)
+    except ValueError as exc:
+        archivo_zip.close()
+        flash(str(exc), "error")
+        return _redirect_dropbox_after_action()
+    except Exception as exc:
+        archivo_zip.close()
+        app.logger.exception("No se pudo crear el ZIP de Dropbox.")
+        flash(
+            f"No se creó el ZIP porque falló la descarga de un archivo: {exc}",
+            "error",
+        )
+        return _redirect_dropbox_after_action()
+
+    if supera_limite:
+        archivo_zip.close()
+        flash("El ZIP superaría el límite de 100 MB.", "error")
+        return _redirect_dropbox_after_action()
+
+    archivo_zip.seek(0)
+    respuesta = send_file(
+        archivo_zip,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name=f"SITRAVEL_{area}_{datetime.now():%Y%m%d_%H%M%S}.zip",
+    )
+    respuesta.call_on_close(archivo_zip.close)
+    return respuesta
 
 
 # ── REPORTES ───────────────────────────────────────────────────────────────────

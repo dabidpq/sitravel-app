@@ -2,16 +2,19 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f2444">
+  <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}SITRAVEL{% endblock %}</title>
   <meta name="csrf-token" content="{{ csrf_token() }}">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/estilos.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body data-dropbox-configured="{{ 'true' if dropbox_ok else 'false' }}">
 
 <!-- Overlay para cerrar sidebar en móvil -->
-<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<button class="sidebar-overlay" id="sidebarOverlay" type="button" aria-label="Cerrar menú" onclick="toggleSidebar()"></button>
 
 <div class="app-layout">
 
@@ -129,7 +132,7 @@
     <header class="topbar">
       <div class="flex items-center gap-12">
         <!-- Botón menú móvil -->
-        <button class="topbar-btn-menu" id="menuBtn" onclick="toggleSidebar()" aria-label="Menú">
+        <button class="topbar-btn-menu" id="menuBtn" type="button" onclick="toggleSidebar()" aria-label="Abrir menú de navegación" aria-controls="sidebar" aria-expanded="false">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <line x1="3" y1="6" x2="21" y2="6"/>
             <line x1="3" y1="12" x2="21" y2="12"/>
@@ -150,8 +153,41 @@
       {% block content %}{% endblock %}
     </main>
 
+    <footer class="app-footer">
+      <div class="app-footer-main">
+        <div class="app-footer-brand">
+          <span class="app-footer-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 2L3 7v10l9 5 9-5V7L12 2z" fill="white" opacity="0.9"/>
+              <path d="M12 2L3 7l9 5 9-5-9-5z" fill="white"/>
+            </svg>
+          </span>
+          <span>
+            <strong>SITRAVEL</strong>
+            <small>Gestión interna de viajeros y documentos</small>
+          </span>
+        </div>
+
+        <nav class="app-footer-nav" aria-label="Accesos del sistema">
+          <a href="{{ url_for('dashboard') }}">Panel</a>
+          <a href="{{ url_for('viajero_nuevo') }}">Registrar viajero</a>
+          <a href="{{ url_for('viajeros_buscar') }}">Buscar viajeros</a>
+          <a href="{{ url_for('dropbox_ver') }}">Dropbox</a>
+          <a href="{{ url_for('reportes') }}">Reportes</a>
+        </nav>
+      </div>
+
+      <div class="app-footer-bottom">
+        <span>Sistema interno de uso exclusivo del equipo SITRAVEL.</span>
+        <button type="button" class="app-footer-cookie-link" data-cookie-open>
+          Información de cookies
+        </button>
+      </div>
+    </footer>
   </div>
 </div>
+
+{% include "_cookie_notice.html" %}
 
 <script src="{{ url_for('static', filename='js/app_frontend.js') }}"></script>
 {% block scripts %}{% endblock %}

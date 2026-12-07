@@ -202,6 +202,8 @@ class DropboxService:
                 "ok": True,
                 "ruta_dropbox": ruta_final,
                 "nombre_archivo": nombre_final,
+                "dropbox_id": meta.id,
+                "size": getattr(meta, "size", len(contenido_bytes)),
                 "server_modified": (
                     meta.server_modified.isoformat()
                     if getattr(meta, "server_modified", None)
@@ -332,12 +334,15 @@ class DropboxService:
         except Exception as e:
             return {"ok": False, "archivos": [], "mensaje": f"{type(e).__name__}: {str(e)}"}
 
-    def descargar_archivo(self, ruta_archivo):
+    def descargar_archivo(self, ruta_archivo, limite_bytes=None):
         """Descarga un archivo únicamente si pertenece a Work o FDAs configurados."""
         if not self.disponible:
             raise RuntimeError("Faltan credenciales de Dropbox en .env.")
         ruta = (ruta_archivo or "").strip()
-        if not ruta.startswith("/"):
+        if (
+            not ruta.startswith("/")
+            or any(segmento in {".", ".."} for segmento in ruta.split("/"))
+        ):
             raise ValueError("La ruta del archivo no es válida.")
 
         permitidas = [self.folder_work, self.folder_fda]
@@ -347,6 +352,10 @@ class DropboxService:
             raise ValueError("El archivo no pertenece a las carpetas Work o FDAs configuradas.")
 
         client = self._get_client()
+        if limite_bytes is not None:
+            metadata = client.files_get_metadata(ruta)
+            if getattr(metadata, "size", 0) > limite_bytes:
+                raise ValueError("El archivo supera el límite de tamaño del ZIP.")
         metadata, response = client.files_download(ruta)
         return metadata.name, response.content
 
