@@ -28,6 +28,43 @@
   </form>
 </div>
 
+{% if not query %}
+<section class="search-guide card" aria-labelledby="searchGuideTitle">
+  <div class="search-guide-visual" aria-hidden="true">
+    <div class="search-guide-orbit"></div>
+    <div class="search-guide-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="10.8" cy="10.8" r="6.8"/>
+        <path d="m16 16 4.5 4.5"/>
+        <path d="M8 10.8h5.6M10.8 8v5.6"/>
+      </svg>
+    </div>
+    <span class="search-guide-float">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="8" r="3.5"/>
+        <path d="M5 21c.5-3.8 3-6 7-6s6.5 2.2 7 6"/>
+      </svg>
+    </span>
+  </div>
+  <div class="search-guide-content">
+    <span class="search-guide-eyebrow">BUSCADOR DE VIAJEROS</span>
+    <h2 id="searchGuideTitle">¿Qué viajero necesitas encontrar?</h2>
+    <p>Escribe un nombre, apellido, teléfono o correo para localizar su ficha y los documentos relacionados.</p>
+    <div class="search-guide-tips" aria-label="Puedes buscar por">
+      <span>Nombre o apellido</span>
+      <span>Teléfono</span>
+      <span>Correo electrónico</span>
+    </div>
+    <div class="search-guide-footer">
+      <span>También puedes buscar solo una parte del dato.</span>
+      <a href="{{ url_for('viajero_nuevo') }}" class="btn btn-primary">
+        Registrar viajero
+      </a>
+    </div>
+  </div>
+</section>
+{% endif %}
+
 <!-- Resultados de viajeros (base de datos local) -->
 {% if query %}
 <div class="card" style="margin-bottom:20px;">

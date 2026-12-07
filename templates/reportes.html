@@ -118,13 +118,30 @@
       <button type="submit" class="btn btn-primary btn-sm">Aplicar filtros</button>
       <a href="{{ url_for('reportes') }}" class="btn btn-secondary btn-sm">Limpiar</a>
     </div>
-    <p class="report-filter-note">Los PDF y los archivos en “Años pasados” usan la fecha del nombre; otros archivos usan la modificación de Dropbox. Los filtros aplican al gráfico, la tabla y el CSV; las tarjetas muestran el inventario completo guardado.</p>
   </form>
 </div>
 
 {% if (filtros.desde or filtros.hasta) and archivos_sin_fecha_nombre %}
-<div class="alert alert-error report-date-warning">
-  Se excluyeron {{ archivos_sin_fecha_nombre }} archivos PDF o de “Años pasados” porque no se pudo reconocer una fecha única en el nombre.
+<div class="report-date-note" role="status">
+  <span class="report-date-note-icon" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 11v5M12 8h.01"/>
+    </svg>
+  </span>
+  <div>
+    <strong>
+      {{ archivos_sin_fecha_nombre }}
+      {{ 'archivo no incluido' if archivos_sin_fecha_nombre == 1 else 'archivos no incluidos' }}
+      en este informe
+    </strong>
+    <p>
+      No se pudo identificar una fecha en
+      {{ 'su nombre' if archivos_sin_fecha_nombre == 1 else 'sus nombres' }}.
+      {{ 'Sigue disponible' if archivos_sin_fecha_nombre == 1 else 'Siguen disponibles' }}
+      en Dropbox; solo se omite{{ '' if archivos_sin_fecha_nombre == 1 else 'n' }} al filtrar por fecha.
+    </p>
+  </div>
 </div>
 {% endif %}
 
@@ -176,7 +193,7 @@
           <td>{{ doc.area }}</td>
           <td><span class="ruta-text report-path" title="{{ doc.path_display }}">{{ doc.path_display }}</span></td>
           <td class="text-muted text-sm" title="{{ doc.fecha_fuente }}">
-            {{ doc.report_date or ('Sin fecha reconocible' if doc.fecha_fuente == 'Fecha en el nombre del archivo' else '—') }}
+            {{ doc.report_date or ('Fecha no identificada' if doc.fecha_fuente == 'Fecha en el nombre del archivo' else '—') }}
           </td>
           <td style="text-align:right;">
             <a href="{{ url_for('dropbox_descargar', ruta=doc.path_display) }}" class="btn btn-secondary btn-sm">Descargar</a>
