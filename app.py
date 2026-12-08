@@ -192,6 +192,13 @@ def _validar_filtros_reporte(args):
     return area, fechas["desde"], fechas["hasta"]
 
 
+def _validar_orden_modificacion(args):
+    orden = (args.get("orden_modificacion") or "desc").strip().casefold()
+    if orden not in {"asc", "desc"}:
+        raise ValueError("El orden de modificación seleccionado no es válido.")
+    return orden
+
+
 def _condiciones_archivos_reporte(area, desde, hasta):
     work_clean, fda_clean = _rutas_permitidas_dropbox()
     roots = []
@@ -1182,7 +1189,16 @@ def dropbox_ver():
         ruta_work_relativa = ruta_work[len(ruta_work_raiz):].strip("/")
 
     result_work = dropbox_service.listar_carpeta(ruta_work)
-    result_fda = dropbox_service.listar_carpeta(dropbox_service.folder_fda)
+    if ruta_work_relativa:
+        result_fda = {
+            "ok": True,
+            "modo": "oculto",
+            "ruta": dropbox_service.folder_fda,
+            "archivos": [],
+            "mensaje": None,
+        }
+    else:
+        result_fda = dropbox_service.listar_carpeta(dropbox_service.folder_fda)
     ruta_fda_raiz = (
         result_fda.get("ruta")
         or dropbox_service.folder_fda
@@ -1205,6 +1221,8 @@ def dropbox_ver():
         abort(400, description="Las fechas del filtro no son válidas.")
     if desde_date and hasta_date and desde_date > hasta_date:
         abort(400, description="La fecha inicial no puede ser posterior a la fecha final.")
+    fecha_desde = desde_date.isoformat() if desde_date else ""
+    fecha_hasta = hasta_date.isoformat() if hasta_date else ""
 
     def filtrar_archivos(archivos):
         filtrados = []
@@ -1217,11 +1235,11 @@ def dropbox_ver():
 
             fecha_modificacion = (archivo.get("modificado") or "")[:10]
             if fecha_desde and (
-                not fecha_modificacion or fecha_modificacion < fecha_desde.isoformat()
+                not fecha_modificacion or fecha_modificacion < fecha_desde
             ):
                 continue
             if fecha_hasta and (
-                not fecha_modificacion or fecha_modificacion > fecha_hasta.isoformat()
+                not fecha_modificacion or fecha_modificacion > fecha_hasta
             ):
                 continue
             filtrados.append(archivo)
@@ -1275,7 +1293,7 @@ def dropbox_ver():
         total_archivos_fda,
     ) = paginar_archivos(archivos_fda_filtrados, "fda_page")
 
-    q = request.args.get("q", "").strip()
+    q = "" if ruta_work_relativa else request.args.get("q", "").strip()
     if q:
         locales = [
             {
@@ -1319,6 +1337,11 @@ def dropbox_ver():
             or carpeta["path"].casefold().startswith(ruta_work_normalizada_raiz + "/")
         )
     ]
+    ruta_work_breadcrumbs = []
+    ruta_acumulada = ruta_work_raiz.rstrip("/")
+    for segmento in ruta_work_relativa.split("/") if ruta_work_relativa else []:
+        ruta_acumulada = f"{ruta_acumulada}/{segmento}" if ruta_acumulada else f"/{segmento}"
+        ruta_work_breadcrumbs.append({"name": segmento, "path": ruta_acumulada})
 
     return render_template(
         "dropbox.html",
@@ -1330,6 +1353,7 @@ def dropbox_ver():
         ruta_work=ruta_work,
         ruta_work_raiz=ruta_work_raiz,
         ruta_work_relativa=ruta_work_relativa,
+        ruta_work_breadcrumbs=ruta_work_breadcrumbs,
         ruta_fda_raiz=ruta_fda_raiz,
         filtro_tipo=filtro_tipo,
         filtro_desde=fecha_desde,
@@ -1732,12 +1756,13 @@ def dropbox_descargar_lote():
 
 
 # ── REPORTES ───────────────────────────────────────────────────────────────────
-def _filas_exportacion_reporte(area, desde, hasta):
+def _filas_exportacion_reporte(area, desde, hasta, orden_modificacion="desc"):
     conn = get_connection()
     try:
         conn.create_function("fecha_nombre_archivo", 1, _fecha_nombre_archivo)
         conn.create_function("ruta_anos_pasados", 1, _es_ruta_anos_pasados)
         where_sql, params = _condiciones_archivos_reporte(area, desde, hasta)
+        orden_sql = "ASC" if orden_modificacion == "asc" else "DESC"
         filas = conn.execute(
             f"""SELECT name, path_display, server_modified,
                       CASE
@@ -1748,7 +1773,10 @@ def _filas_exportacion_reporte(area, desde, hasta):
                       date(server_modified, 'localtime') AS modified_date, size
                 FROM dropbox_cache
                 WHERE {where_sql}
-                ORDER BY server_modified DESC, name ASC""",
+                ORDER BY
+                  CASE WHEN server_modified IS NOT NULL AND substr(server_modified, 1, 4) != '1970' THEN 0 ELSE 1 END,
+                  server_modified {orden_sql},
+                  name ASC""",
             params,
         ).fetchall()
     finally:
@@ -1761,10 +1789,13 @@ def _filas_exportacion_reporte(area, desde, hasta):
 def exportar_csv():
     try:
         area, desde, hasta = _validar_filtros_reporte(request.args)
+        orden_modificacion = _validar_orden_modificacion(request.args)
     except ValueError as exc:
         abort(400, description=str(exc))
 
-    filas, fda_clean = _filas_exportacion_reporte(area, desde, hasta)
+    filas, fda_clean = _filas_exportacion_reporte(
+        area, desde, hasta, orden_modificacion
+    )
     output, writer = _nuevo_csv_writer()
     writer.writerow([
         "Archivo",
@@ -1798,10 +1829,13 @@ def exportar_csv():
 def exportar_excel():
     try:
         area, desde, hasta = _validar_filtros_reporte(request.args)
+        orden_modificacion = _validar_orden_modificacion(request.args)
     except ValueError as exc:
         abort(400, description=str(exc))
 
-    filas, fda_clean = _filas_exportacion_reporte(area, desde, hasta)
+    filas, fda_clean = _filas_exportacion_reporte(
+        area, desde, hasta, orden_modificacion
+    )
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Documentos"
@@ -1914,6 +1948,7 @@ def reportes():
     try:
         area, desde, hasta = _validar_filtros_reporte(request.args)
         pagina = int(request.args.get("pagina", "1"))
+        orden_modificacion = _validar_orden_modificacion(request.args)
         if pagina < 1:
             raise ValueError("El número de página debe ser mayor que cero.")
     except ValueError as exc:
@@ -2015,6 +2050,7 @@ def reportes():
     page_size = 50
     total_paginas = max(1, (total_archivos_filtrados + page_size - 1) // page_size)
     pagina = min(pagina, total_paginas)
+    orden_sql = "ASC" if orden_modificacion == "asc" else "DESC"
     recientes_archivos = []
     for fila in conn.execute(
         f"""SELECT name, path_display, server_modified,
@@ -2028,7 +2064,7 @@ def reportes():
             WHERE {where_sql}
             ORDER BY
               CASE WHEN server_modified IS NOT NULL AND substr(server_modified, 1, 4) != '1970' THEN 0 ELSE 1 END,
-              server_modified DESC,
+              server_modified {orden_sql},
               name ASC
             LIMIT ? OFFSET ?""",
         params + [page_size, (pagina - 1) * page_size],
@@ -2051,6 +2087,7 @@ def reportes():
         area=area,
         desde=desde or None,
         hasta=hasta or None,
+        orden_modificacion=orden_modificacion,
     )
 
     return render_template(
@@ -2065,6 +2102,7 @@ def reportes():
         archivos_sin_fecha_nombre=archivos_sin_fecha_nombre,
         documentos_por_area=documentos_por_area,
         filtros={"area": area, "desde": desde, "hasta": hasta},
+        orden_modificacion=orden_modificacion,
         pagina=pagina,
         total_paginas=total_paginas,
         export_url=export_url,

@@ -4,7 +4,7 @@
 {% block page_sub %}Repositorio de SITRAVEL{% endblock %}
 
 {% block content %}
-<div class="dropbox-page">
+<div class="dropbox-page{{ ' dropbox-folder-view' if ruta_work_relativa else '' }}">
 
 {% with mensajes = get_flashed_messages(with_categories=true) %}
   {% if mensajes %}
@@ -18,6 +18,7 @@
   {% endif %}
 {% endwith %}
 
+{% if not ruta_work_relativa %}
 <!-- Estado + sincronización -->
 <div class="card dropbox-overview">
   <div class="card-body dropbox-status-body">
@@ -151,12 +152,19 @@
     {% endif %}
   {% endif %}
 </div>
+{% endif %}
 
 <!-- Filtros de documentos -->
 <div class="card dropbox-filters-card">
   <div class="card-header">
     <h2>Filtrar archivos y carpetas</h2>
-    <span class="text-sm text-light">Se aplica a Work, FDAs y resultados de búsqueda</span>
+    <span class="text-sm text-light">
+      {% if ruta_work_relativa %}
+        Se aplica al contenido de esta carpeta
+      {% else %}
+        Se aplica a Work, FDAs y resultados de búsqueda
+      {% endif %}
+    </span>
   </div>
   <form class="dropbox-filter-form" method="GET" action="{{ url_for('dropbox_ver') }}">
     {% if ruta_work_relativa %}<input type="hidden" name="ruta" value="{{ ruta_work }}">{% endif %}
@@ -189,6 +197,7 @@
   </form>
 </div>
 
+{% if not ruta_work_relativa %}
 <!-- Carpetas compartidas de acceso rápido -->
 <div class="card dropbox-quick-access">
   <div class="card-header">
@@ -234,25 +243,33 @@
     </section>
   </div>
 </div>
+{% endif %}
 
 <!-- Carpetas Work y FDAs -->
 {% for titulo, resultado, archivos, total_archivos, pagina, total_paginas, enlaces_paginacion, url_anterior, url_siguiente in [
   ('Carpeta Work', result_work, archivos_work, total_archivos_work, pagina_work, total_paginas_work, enlaces_paginacion_work, url_anterior_work, url_siguiente_work),
   ('Carpeta FDAs', result_fda, archivos_fda, total_archivos_fda, pagina_fda, total_paginas_fda, enlaces_paginacion_fda, url_anterior_fda, url_siguiente_fda)
 ] %}
+{% if not ruta_work_relativa or titulo == 'Carpeta Work' %}
 {% set area = 'work' if titulo == 'Carpeta Work' else 'fda' %}
 {% set ruta_objetivo = ruta_work if area == 'work' else ruta_fda_raiz %}
 {% set bulk_form_id = 'bulkWorkForm' if area == 'work' else 'bulkFdaForm' %}
 <div class="card dropbox-folder-card">
   <div class="card-header">
     <div>
-      <h2>{{ titulo }}</h2>
+      <h2>{{ 'Contenido de carpeta' if ruta_work_relativa else titulo }}</h2>
       {% if titulo == 'Carpeta Work' %}
       <div class="dropbox-breadcrumb">
         <a href="{{ url_for('dropbox_ver') }}">Work</a>
-        {% if ruta_work_relativa %}
+        {% for breadcrumb in ruta_work_breadcrumbs %}
           <span aria-hidden="true">›</span>
-          <strong>{{ ruta_work_relativa.rsplit('/', 1)[-1] }}</strong>
+          {% if loop.last %}
+            <strong>{{ breadcrumb.name }}</strong>
+          {% else %}
+            <a href="{{ url_for('dropbox_ver', ruta=breadcrumb.path, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None) }}">{{ breadcrumb.name }}</a>
+          {% endif %}
+        {% endfor %}
+        {% if ruta_work_relativa %}
           <details class="dropbox-full-path">
             <summary>Ruta completa</summary>
             <code>{{ ruta_work }}</code>
@@ -456,8 +473,10 @@
   </nav>
   {% endif %}
 </div>
+{% endif %}
 {% endfor %}
 
+{% if not ruta_work_relativa %}
 <div class="card dropbox-history-card">
   <div class="card-header">
     <div>
@@ -486,6 +505,7 @@
   <p class="dropbox-history-empty">Aún no se ha registrado una sincronización.</p>
   {% endif %}
 </div>
+{% endif %}
 
 <div class="dropbox-preview-overlay" id="dropboxPreviewOverlay" hidden>
   <section class="dropbox-preview-dialog" role="dialog" aria-modal="true"

@@ -124,6 +124,7 @@
     </div>
   </header>
   <form method="GET" action="{{ url_for('reportes') }}" class="report-filter-form">
+    <input type="hidden" name="orden_modificacion" value="{{ orden_modificacion }}">
     <label class="report-filter-field">
       <span>Área</span>
       <select name="area">
@@ -199,7 +200,17 @@
         {{ total_archivos_filtrados }} coincidencias · página {{ pagina }} de {{ total_paginas }} · hasta 50 por página
       </span>
     </div>
-    <a href="{{ url_for('viajeros_buscar') }}" class="btn btn-secondary btn-sm">Ir a buscador</a>
+    <div class="report-activity-actions" role="group" aria-label="Ordenar por última modificación">
+      <a href="{{ url_for('reportes', area=filtros.area, desde=filtros.desde or None, hasta=filtros.hasta or None, orden_modificacion='desc') }}"
+         class="btn btn-sm {{ 'btn-primary' if orden_modificacion == 'desc' else 'btn-secondary' }}"
+         aria-current="{{ 'true' if orden_modificacion == 'desc' else 'false' }}"
+         title="Mostrar los archivos con última modificación más reciente primero">Más recientes</a>
+      <a href="{{ url_for('reportes', area=filtros.area, desde=filtros.desde or None, hasta=filtros.hasta or None, orden_modificacion='asc') }}"
+         class="btn btn-sm {{ 'btn-primary' if orden_modificacion == 'asc' else 'btn-secondary' }}"
+         aria-current="{{ 'true' if orden_modificacion == 'asc' else 'false' }}"
+         title="Mostrar los archivos con última modificación más antigua primero">Más antiguos</a>
+      <a href="{{ url_for('viajeros_buscar') }}" class="btn btn-secondary btn-sm">Ir a buscador</a>
+    </div>
   </div>
   <div class="table-wrap">
     <table class="report-table">
@@ -236,13 +247,13 @@
   {% if total_paginas > 1 %}
   <div class="report-pagination">
     {% if pagina > 1 %}
-    <a class="btn btn-secondary btn-sm" href="{{ url_for('reportes', area=filtros.area, desde=filtros.desde or None, hasta=filtros.hasta or None, pagina=pagina - 1) }}">Anterior</a>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('reportes', area=filtros.area, desde=filtros.desde or None, hasta=filtros.hasta or None, orden_modificacion=orden_modificacion, pagina=pagina - 1) }}">Anterior</a>
     {% else %}
     <span></span>
     {% endif %}
     <span class="text-sm text-muted">Página {{ pagina }} de {{ total_paginas }}</span>
     {% if pagina < total_paginas %}
-    <a class="btn btn-secondary btn-sm" href="{{ url_for('reportes', area=filtros.area, desde=filtros.desde or None, hasta=filtros.hasta or None, pagina=pagina + 1) }}">Siguiente</a>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('reportes', area=filtros.area, desde=filtros.desde or None, hasta=filtros.hasta or None, orden_modificacion=orden_modificacion, pagina=pagina + 1) }}">Siguiente</a>
     {% else %}
     <span></span>
     {% endif %}

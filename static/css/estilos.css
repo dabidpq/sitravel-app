@@ -1065,6 +1065,13 @@ a:hover { color: var(--azul-700); }
   word-break: normal;
 }
 
+.report-activity-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .report-pagination {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
