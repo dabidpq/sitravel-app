@@ -1784,6 +1784,35 @@ def _filas_exportacion_reporte(area, desde, hasta, orden_modificacion="desc"):
     return filas, _rutas_permitidas_dropbox()[1]
 
 
+def _iter_filas_exportacion_reporte(area, desde, hasta, orden_modificacion="desc"):
+    conn = get_connection()
+    try:
+        conn.create_function("fecha_nombre_archivo", 1, _fecha_nombre_archivo)
+        conn.create_function("ruta_anos_pasados", 1, _es_ruta_anos_pasados)
+        where_sql, params = _condiciones_archivos_reporte(area, desde, hasta)
+        orden_sql = "ASC" if orden_modificacion == "asc" else "DESC"
+        cursor = conn.execute(
+            f"""SELECT name, path_display, server_modified,
+                      CASE
+                        WHEN ruta_anos_pasados(path_display) = 1 OR lower(name) LIKE '%.pdf'
+                          THEN fecha_nombre_archivo(name)
+                        ELSE date(server_modified, 'localtime')
+                      END AS report_date,
+                      date(server_modified, 'localtime') AS modified_date, size
+                FROM dropbox_cache
+                WHERE {where_sql}
+                ORDER BY
+                  CASE WHEN server_modified IS NOT NULL AND substr(server_modified, 1, 4) != '1970' THEN 0 ELSE 1 END,
+                  server_modified {orden_sql},
+                  name ASC""",
+            params,
+        )
+        for fila in cursor:
+            yield fila
+    finally:
+        conn.close()
+
+
 @app.route("/reportes/exportar-csv")
 @login_required
 def exportar_csv():
@@ -1833,21 +1862,7 @@ def exportar_excel():
     except ValueError as exc:
         abort(400, description=str(exc))
 
-    filas, fda_clean = _filas_exportacion_reporte(
-        area, desde, hasta, orden_modificacion
-    )
-    libro = Workbook()
-    hoja = libro.active
-    hoja.title = "Documentos"
-    hoja.sheet_view.showGridLines = False
-    hoja.sheet_properties.tabColor = "1F4E78"
-    hoja.freeze_panes = "A5"
-    hoja.sheet_properties.pageSetUpPr.fitToPage = True
-    hoja.page_setup.orientation = "landscape"
-    hoja.page_setup.fitToWidth = 1
-    hoja.page_setup.fitToHeight = 0
-    hoja.print_title_rows = "1:4"
-
+    fda_clean = _rutas_permitidas_dropbox()[1]
     encabezados = [
         "Archivo",
         "Área",
@@ -1856,36 +1871,6 @@ def exportar_excel():
         "Modificación Dropbox",
         "Tamaño (bytes)",
     ]
-    ultima_columna = len(encabezados)
-    hoja.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ultima_columna)
-    titulo = hoja.cell(row=1, column=1, value="Reporte de documentos SITRAVEL")
-    titulo.font = Font(name="Aptos Display", size=16, bold=True, color="FFFFFF")
-    titulo.fill = PatternFill("solid", fgColor="17365D")
-    titulo.alignment = Alignment(vertical="center")
-    hoja.row_dimensions[1].height = 30
-
-    area_etiquetas = {"all": "Work y FDAs", "work": "Work", "fda": "FDAs"}
-    periodo_desde = desde or "Sin límite"
-    periodo_hasta = hasta or "Sin límite"
-    hoja.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ultima_columna)
-    subtitulo = hoja.cell(
-        row=2,
-        column=1,
-        value=f"Área: {area_etiquetas[area]}  |  Periodo: {periodo_desde} a {periodo_hasta}",
-    )
-    subtitulo.font = Font(name="Aptos", size=10, color="44546A")
-    subtitulo.fill = PatternFill("solid", fgColor="D9EAF7")
-    subtitulo.alignment = Alignment(vertical="center")
-    hoja.row_dimensions[2].height = 22
-    hoja.row_dimensions[3].height = 8
-
-    encabezado_fill = PatternFill("solid", fgColor="1F4E78")
-    for columna, encabezado in enumerate(encabezados, start=1):
-        celda = hoja.cell(row=4, column=columna, value=encabezado)
-        celda.font = Font(name="Aptos", bold=True, color="FFFFFF")
-        celda.fill = encabezado_fill
-        celda.alignment = Alignment(vertical="center", wrap_text=True)
-    hoja.row_dimensions[4].height = 32
 
     def texto_seguro_excel(valor):
         texto = str(valor or "")
@@ -1893,7 +1878,14 @@ def exportar_excel():
             return "'" + texto
         return texto
 
-    for fila_excel, registro in enumerate(filas, start=5):
+    libro = Workbook(write_only=True)
+    hoja = libro.create_sheet(title="Documentos")
+    hoja.freeze_panes = "A2"
+    hoja.append(encabezados)
+
+    for registro in _iter_filas_exportacion_reporte(
+        area, desde, hasta, orden_modificacion
+    ):
         ruta = registro["path_display"] or ""
         valores = [
             texto_seguro_excel(registro["name"]),
@@ -1905,41 +1897,28 @@ def exportar_excel():
             if registro["modified_date"] else None,
             registro["size"] or 0,
         ]
-        for columna, valor in enumerate(valores, start=1):
-            celda = hoja.cell(row=fila_excel, column=columna, value=valor)
-            celda.alignment = Alignment(vertical="top", wrap_text=columna in {1, 3})
-        hoja.row_dimensions[fila_excel].height = 30
-        hoja.cell(row=fila_excel, column=4).number_format = "dd/mm/yyyy"
-        hoja.cell(row=fila_excel, column=5).number_format = "dd/mm/yyyy"
-        hoja.cell(row=fila_excel, column=6).number_format = "#,##0"
+        hoja.append(valores)
 
-    anchos = [52, 14, 64, 24, 22, 18]
-    for columna, ancho in enumerate(anchos, start=1):
-        hoja.column_dimensions[chr(64 + columna)].width = ancho
+    archivo_temporal = tempfile.NamedTemporaryFile(
+        mode="w+b",
+        suffix=".xlsx",
+        delete=False,
+    )
+    ruta_temporal = archivo_temporal.name
+    archivo_temporal.close()
+    libro.save(ruta_temporal)
 
-    ultima_fila = max(4, hoja.max_row)
-    if filas:
-        tabla = Table(displayName="ReporteDocumentos", ref=f"A4:F{ultima_fila}")
-        tabla.tableStyleInfo = TableStyleInfo(
-            name="TableStyleMedium2",
-            showFirstColumn=False,
-            showLastColumn=False,
-            showRowStripes=True,
-            showColumnStripes=False,
-        )
-        hoja.add_table(tabla)
-    else:
-        hoja.auto_filter.ref = f"A4:F{ultima_fila}"
-
-    salida = io.BytesIO()
-    libro.save(salida)
-    salida.seek(0)
-    return send_file(
-        salida,
+    respuesta = send_file(
+        ruta_temporal,
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         as_attachment=True,
         download_name="reporte_documentos_sitravel.xlsx",
+        conditional=False,
     )
+    respuesta.call_on_close(
+        lambda: os.unlink(ruta_temporal) if os.path.exists(ruta_temporal) else None
+    )
+    return respuesta
 
 
 @app.route("/reportes")
