@@ -20,8 +20,8 @@
     <div class="metric-top">
       <div>
         <div class="metric-valor">{{ total_viajeros }}</div>
-        <div class="metric-label">Viajeros registrados</div>
-        <div class="metric-footnote">Fichas guardadas en SITRAVEL</div>
+        <div class="metric-label">Viajeros</div>
+        <div class="metric-footnote">Carpetas de clientes en Work</div>
       </div>
       <div class="metric-icon azul">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -177,21 +177,25 @@
       <div>
         <span class="dashboard-panel-overline">DIRECTORIO</span>
         <h3>Viajeros recientes</h3>
-        <p>Últimas fichas registradas en SITRAVEL</p>
+        <p>Carpetas de clientes en Work con actividad más reciente</p>
       </div>
-      <a href="{{ url_for('viajeros_buscar') }}" class="dashboard-panel-link">Ver viajeros</a>
+      <a href="{{ url_for('dropbox_ver') }}" class="dashboard-panel-link">Ver carpeta Work</a>
     </header>
 
     <div class="dashboard-activity-list">
       {% if recientes %}
         {% for v in recientes[:6] %}
-        <a href="{{ url_for('viajero_detalle', vid=v.id) }}" class="dashboard-activity-row">
-          <span class="dashboard-activity-avatar">{{ (v.nombres or 'V')[:1] }}{{ (v.apellidos or '')[:1] }}</span>
+        {% set r = v.registro %}
+        <a href="{{ url_for('viajero_detalle', vid=r.id) if r else url_for('dropbox_ver', ruta=v.ruta) }}" class="dashboard-activity-row">
+          <span class="dashboard-activity-avatar">{{ (v.nombre or 'V')[:1] }}{{ (v.nombre.split()[1] if v.nombre.split()|length > 1 else '')[:1] }}</span>
           <span class="dashboard-activity-copy">
-            <strong>{{ v.nombres|demo_viajero(v) }} {{ v.apellidos|demo_viajero(v) }}</strong>
-            <small>{{ v.nacionalidad or 'Nacionalidad no registrada' }} · {{ v.telefono|demo_contacto(v) if v.telefono else 'Sin teléfono' }}</small>
+            <strong>{{ v.nombre|demo_viajero(r) if r else v.nombre|demo }}</strong>
+            <small>
+              {% if r %}Ficha registrada · {{ r.telefono|demo_contacto(r) if r.telefono else 'Sin teléfono' }}{% if not v.ruta %} · carpeta pendiente en Dropbox{% endif %}
+              {% else %}Carpeta en Work{% endif %}
+            </small>
           </span>
-          <span class="dashboard-activity-date">{{ v.fecha_registro }}</span>
+          <span class="dashboard-activity-date">{{ v.fecha or '—' }}</span>
           <svg class="dashboard-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m9 18 6-6-6-6"/>
           </svg>
@@ -199,8 +203,8 @@
         {% endfor %}
       {% else %}
         <div class="dashboard-empty-state">
-          <strong>Aún no hay fichas de viajeros</strong>
-          <span>Dropbox se consulta por separado; sincronizar sus archivos no crea fichas automáticamente.</span>
+          <strong>Aún no hay viajeros</strong>
+          <span>Sincroniza Dropbox para ver las carpetas de clientes en Work, o registra un viajero nuevo.</span>
           <a href="{{ url_for('viajero_nuevo') }}">Registrar viajero →</a>
         </div>
       {% endif %}

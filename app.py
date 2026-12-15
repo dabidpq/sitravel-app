@@ -19,6 +19,7 @@ from openpyxl.worksheet.table import Table, TableStyleInfo
 from werkzeug.security import check_password_hash, generate_password_hash
 from config import Config
 from database import (
+    NOMBRE_CUENTA_EQUIPO,
     init_db,
     get_connection,
     init_dropbox_cache_table,
@@ -153,6 +154,8 @@ def login_required(f):
     def decorated_function(*args, **kwargs):
         if "usuario_id" not in session:
             return redirect(url_for("login"))
+        if session.get("usuario_nombre") == "Administrador":
+            session["usuario_nombre"] = NOMBRE_CUENTA_EQUIPO
         return f(*args, **kwargs)
     return decorated_function
 
@@ -260,6 +263,81 @@ def area_y_carpeta(ruta):
     area = "FDAs" if (ruta or "").casefold().startswith(fda_clean + "/") else "Work"
     carpeta = partes[-2] if len(partes) >= 3 else ""
     return area, carpeta
+
+
+# Carpetas del primer nivel de /work que no corresponden a viajeros.
+CARPETAS_WORK_NO_VIAJEROS = {
+    "agencia de viajes sitravel",
+    "borradores",
+    "cuentas",
+    "fda clientes irregulares",
+    "inactivos",
+}
+
+
+def viajeros_desde_work(conn):
+    """Lista de viajeros: carpetas del primer nivel de /work + fichas registradas.
+
+    Cada carpeta de cliente en /work cuenta como un viajero. Una ficha registrada
+    en el sistema se une con su carpeta (mismo nombre); si la carpeta aún no existe
+    en el índice, la ficha aparece igualmente. Orden: actividad más reciente primero.
+    """
+    work_clean, _ = _rutas_permitidas_dropbox()
+    prefijo = work_clean + "/"
+    inicio = len(prefijo) + 1
+
+    carpetas = conn.execute(
+        """SELECT name, path_display FROM dropbox_cache
+           WHERE is_folder = 1
+             AND path_lower LIKE ?
+             AND instr(substr(path_lower, ?), '/') = 0""",
+        (prefijo + "%", inicio),
+    ).fetchall()
+
+    # Última modificación de cualquier archivo dentro de cada carpeta de cliente.
+    actividad = {
+        fila[0]: fila[1]
+        for fila in conn.execute(
+            """SELECT substr(path_lower, ?, instr(substr(path_lower, ?), '/') - 1) AS carpeta,
+                      MAX(server_modified)
+               FROM dropbox_cache
+               WHERE is_folder = 0
+                 AND path_lower LIKE ?
+                 AND instr(substr(path_lower, ?), '/') > 0
+               GROUP BY carpeta""",
+            (inicio, inicio, prefijo + "%", inicio),
+        ).fetchall()
+    }
+
+    viajeros = {}
+    for c in carpetas:
+        nombre = c["name"]
+        if nombre.startswith(".") or nombre.casefold() in CARPETAS_WORK_NO_VIAJEROS:
+            continue
+        fecha = (actividad.get(nombre.casefold()) or "")[:10]
+        viajeros[nombre.casefold()] = {
+            "nombre": nombre,
+            "ruta": c["path_display"],
+            "fecha": "" if fecha.startswith("1970") else fecha,
+            "registro": None,
+        }
+
+    for v in conn.execute("SELECT * FROM viajeros ORDER BY id DESC").fetchall():
+        v = dict(v)
+        clave = _limpiar_nombre_dropbox(f"{v['nombres']} {v['apellidos']}".upper()).casefold()
+        existente = viajeros.get(clave)
+        if existente:
+            existente["registro"] = v
+            existente["fecha"] = max(existente["fecha"], v.get("fecha_registro") or "")
+        else:
+            viajeros[clave] = {
+                "nombre": f"{v['nombres']} {v['apellidos']}",
+                "ruta": None,
+                "fecha": v.get("fecha_registro") or "",
+                "registro": v,
+            }
+
+    return sorted(viajeros.values(), key=lambda x: x["fecha"] or "", reverse=True)
 
 
 @app.context_processor
@@ -574,10 +652,9 @@ def dashboard():
     like_work = f"{work_clean}/%"
     like_fda = f"{fda_clean}/%"
 
-    total_viajeros = conn.execute("SELECT COUNT(*) FROM viajeros").fetchone()[0]
-    recientes = conn.execute(
-        "SELECT * FROM viajeros ORDER BY id DESC LIMIT 8"
-    ).fetchall()
+    lista_viajeros = viajeros_desde_work(conn)
+    total_viajeros = len(lista_viajeros)
+    recientes = lista_viajeros[:8]
 
     total_carpetas = conn.execute(
         """SELECT COUNT(*) FROM dropbox_cache

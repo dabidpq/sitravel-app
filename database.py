@@ -10,6 +10,7 @@ DATA_DIR = (
     or os.path.join(os.path.dirname(__file__), "data")
 ).strip()
 DB_PATH = os.path.join(DATA_DIR, "sitravel.db")
+NOMBRE_CUENTA_EQUIPO = "EquipoST"
 
 
 def get_db_connection():
@@ -537,6 +538,11 @@ def init_db(initial_admin_email: str = "admin@sitravel.com", initial_admin_passw
         )
         """
     )
+    # Nombre visible de la cuenta compartida del equipo (antes "Administrador").
+    conn.execute(
+        "UPDATE usuarios SET nombre = ? WHERE nombre = ?",
+        (NOMBRE_CUENTA_EQUIPO, "Administrador"),
+    )
     existe = conn.execute("SELECT COUNT(*) FROM usuarios").fetchone()[0]
     if existe == 0:
         correo_admin = (initial_admin_email or "admin@sitravel.com").strip().lower()
@@ -550,7 +556,7 @@ def init_db(initial_admin_email: str = "admin@sitravel.com", initial_admin_passw
             )
         conn.execute(
             "INSERT INTO usuarios (nombre, correo, contrasena_hash) VALUES (?, ?, ?)",
-            ("Administrador", correo_admin, generate_password_hash(contrasena_admin)),
+            (NOMBRE_CUENTA_EQUIPO, correo_admin, generate_password_hash(contrasena_admin)),
         )
     conn.commit()
     conn.close()
