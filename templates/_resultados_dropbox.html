@@ -1,0 +1,53 @@
+{# Tabla de resultados del índice de Dropbox. Requiere: elementos (lista de describir_elemento_dropbox), termino, mensaje_vacio #}
+<div class="table-wrap">
+  <table class="results-table">
+    <thead>
+      <tr>
+        <th>Nombre</th>
+        <th>Ubicación</th>
+        <th>Modificado</th>
+        <th class="results-actions-head">Acciones</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for f in elementos %}
+      <tr class="{{ 'is-folder' if f.es_carpeta else 'is-file' }}">
+        <td>
+          <div class="results-name">
+            <span class="results-icon {{ 'is-folder' if f.es_carpeta else 'is-file' }}" aria-hidden="true">
+              {% if f.es_carpeta %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+              {% else %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>
+              {% endif %}
+            </span>
+            <div>
+              <div class="results-title">{{ f.nombre|demo|resaltar(termino) }}</div>
+              <span class="results-type">{{ f.tipo }}</span>
+            </div>
+          </div>
+        </td>
+        <td>
+          <span class="badge {{ 'badge-green' if f.area == 'FDAs' else 'badge-blue' }}">{{ f.area }}</span>
+          <div class="results-folder" title="{{ f.ruta|demo }}">{{ (f.carpeta or 'Raíz')|demo|resaltar(termino) }}</div>
+        </td>
+        <td class="text-sm text-muted">{{ f.modificado[:10] if f.modificado and f.modificado[:4] != '1970' else '—' }}</td>
+        <td class="results-actions">
+          {% if f.vista_previa %}
+            <a class="btn btn-secondary btn-sm" data-dropbox-preview data-preview-name="{{ f.nombre|demo }}"
+               target="_blank" rel="noopener" href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
+          {% endif %}
+          <a class="btn btn-secondary btn-sm" href="{{ f.url_carpeta }}">{{ 'Abrir' if f.es_carpeta else 'Ir a carpeta' }}</a>
+          {% if not f.es_carpeta %}
+            <a class="btn btn-primary btn-sm" href="{{ url_for('dropbox_descargar', ruta=f.ruta) }}">Descargar</a>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr class="empty-row">
+        <td colspan="4">{{ mensaje_vacio }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

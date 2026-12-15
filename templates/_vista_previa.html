@@ -1,0 +1,52 @@
+<div class="dropbox-preview-overlay" id="dropboxPreviewOverlay" hidden>
+  <section class="dropbox-preview-dialog" role="dialog" aria-modal="true"
+           aria-labelledby="dropboxPreviewTitle">
+    <header>
+      <h2 id="dropboxPreviewTitle">Vista previa</h2>
+      <button type="button" id="dropboxPreviewClose" aria-label="Cerrar vista previa">×</button>
+    </header>
+    <iframe id="dropboxPreviewFrame" title="Vista previa del documento"></iframe>
+  </section>
+</div>
+
+<script>
+// Vista previa en ventana: cualquier enlace con data-dropbox-preview se abre aquí.
+(function() {
+  const previewOverlay = document.getElementById('dropboxPreviewOverlay');
+  const previewFrame = document.getElementById('dropboxPreviewFrame');
+  const previewTitle = document.getElementById('dropboxPreviewTitle');
+  const previewClose = document.getElementById('dropboxPreviewClose');
+  let previewTrigger = null;
+
+  function cerrarVistaPrevia() {
+    if (!previewOverlay || previewOverlay.hidden) return;
+    previewOverlay.hidden = true;
+    previewFrame.src = 'about:blank';
+    document.body.classList.remove('dropbox-preview-open');
+    if (previewTrigger) previewTrigger.focus();
+  }
+
+  document.querySelectorAll('[data-dropbox-preview]').forEach(function(enlace) {
+    enlace.addEventListener('click', function(event) {
+      if (!previewOverlay || !previewFrame) return;
+      event.preventDefault();
+      previewTrigger = enlace;
+      previewTitle.textContent = enlace.dataset.previewName || 'Vista previa';
+      previewFrame.src = enlace.href;
+      previewOverlay.hidden = false;
+      document.body.classList.add('dropbox-preview-open');
+      previewClose.focus();
+    });
+  });
+
+  if (previewClose) previewClose.addEventListener('click', cerrarVistaPrevia);
+  if (previewOverlay) {
+    previewOverlay.addEventListener('click', function(event) {
+      if (event.target === previewOverlay) cerrarVistaPrevia();
+    });
+  }
+  document.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape') cerrarVistaPrevia();
+  });
+})();
+</script>

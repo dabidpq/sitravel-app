@@ -182,3 +182,24 @@ IMPORTANTE — DROPBOX
 === SESIÓN ===
 
 La sesión expira tras SESSION_HORAS horas sin actividad (por defecto 8) y al cerrar sesión.
+
+=== RESPALDO AUTOMÁTICO DE LA BASE ===
+
+En el sistema publicado (FLASK_ENV=production y Dropbox configurado) la app guarda
+cada día una copia de la base en Dropbox, en "/SITRAVEL respaldos":
+sitravel_lunes.db ... sitravel_domingo.db (se sobrescriben: siempre hay 7 días).
+La copia no incluye el índice de Dropbox (se reconstruye con "Sincronizar").
+En Dropbox > página Dropbox hay un botón "Respaldar ahora".
+Variables opcionales: SITRAVEL_RESPALDO=0 (desactivar), SITRAVEL_RESPALDO_CARPETA,
+SITRAVEL_RESPALDO_HORAS (por defecto 24). La carpeta no puede estar dentro de /work ni /FDAs.
+
+Restaurar un respaldo:
+1. Descarga el sitravel_<día>.db deseado desde Dropbox.
+2. En Render, detén el servicio (Suspend) y reemplaza /var/data/sitravel.db por ese archivo
+   (por ejemplo desde el Shell de Render), con el nombre sitravel.db.
+3. Reanuda el servicio y pulsa "Sincronizar" en la página Dropbox para reconstruir el índice.
+
+=== SEGURIDAD DE INICIO DE SESIÓN ===
+
+Tras 5 intentos fallidos desde una misma IP, o 20 contra una misma cuenta, el inicio de
+sesión se bloquea 15 minutos. Los intentos fallidos quedan en los registros (Logs) de Render.

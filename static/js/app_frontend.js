@@ -178,3 +178,24 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 });
+// Descargas pesadas (Excel completo): evita clics repetidos mientras se genera el archivo.
+document.addEventListener('click', function(event) {
+  const enlace = event.target.closest('[data-descarga-larga]');
+  if (!enlace) return;
+  if (enlace.dataset.ocupado === '1') {
+    event.preventDefault();
+    return;
+  }
+  enlace.dataset.ocupado = '1';
+  enlace.setAttribute('aria-busy', 'true');
+  enlace.classList.add('is-busy');
+  const textoOriginal = enlace.lastChild && enlace.lastChild.nodeType === Node.TEXT_NODE
+    ? enlace.lastChild.textContent : null;
+  if (textoOriginal !== null) enlace.lastChild.textContent = ' Generando Excel…';
+  setTimeout(function() {
+    enlace.dataset.ocupado = '';
+    enlace.removeAttribute('aria-busy');
+    enlace.classList.remove('is-busy');
+    if (textoOriginal !== null) enlace.lastChild.textContent = textoOriginal;
+  }, 30000);
+});

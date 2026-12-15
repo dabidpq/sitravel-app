@@ -4,11 +4,20 @@
 {% block page_sub %}Inventario y actividad documental de Dropbox{% endblock %}
 
 {% block topbar_actions %}
-  <a href="{{ export_url }}" class="btn btn-secondary btn-sm">Descargar Excel</a>
+  <a href="{{ export_url }}" class="btn btn-secondary btn-sm" data-descarga-larga>Descargar Excel</a>
   <button type="button" onclick="window.print()" class="btn btn-primary btn-sm">Imprimir / PDF</button>
 {% endblock %}
 
 {% block content %}
+{% with mensajes = get_flashed_messages(with_categories=true) %}
+  {% if mensajes %}
+  <div role="status" style="margin-bottom:16px;">
+    {% for categoria, mensaje in mensajes %}
+      <div class="alert {{ 'alert-success' if categoria == 'success' else 'alert-error' if categoria == 'error' else 'alert-info' }}">{{ mensaje }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endwith %}
 
 <section class="report-overview" aria-labelledby="reportOverviewTitle">
   <div class="report-overview-copy">
@@ -52,21 +61,27 @@
 <section class="report-metrics" aria-label="Resumen del inventario">
   <article class="report-metric-card">
     <div class="report-metric-heading">
-      <span class="report-metric-kicker">CARPETAS · WORK</span>
+      <span class="report-metric-kicker">CARPETAS · WORK{% if filtros_activos %} <span class="report-filter-flag">filtrado</span>{% endif %}</span>
       <span class="report-metric-icon folder" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
         </svg>
       </span>
     </div>
+    {% if filtros_activos %}
+    <strong class="report-metric-value">{{ carpetas_con_actividad if carpetas_con_actividad is not none else '—' }}</strong>
+    <span class="report-metric-label">Carpetas de clientes con archivos en el filtro</span>
+    <p class="report-metric-detail">{{ 'No aplica al filtro de solo FDAs' if carpetas_con_actividad is none else 'de ' ~ work_carpetas_primer_nivel ~ ' carpetas de clientes en ' ~ work_root }}</p>
+    {% else %}
     <strong class="report-metric-value">{{ total_work_carpetas }}</strong>
     <span class="report-metric-label">Carpetas indexadas</span>
     <p class="report-metric-detail">{{ work_carpetas_primer_nivel }} directamente en {{ work_root }}</p>
+    {% endif %}
   </article>
 
   <article class="report-metric-card">
     <div class="report-metric-heading">
-      <span class="report-metric-kicker">ARCHIVOS · WORK</span>
+      <span class="report-metric-kicker">ARCHIVOS · WORK{% if filtros_activos %} <span class="report-filter-flag">filtrado</span>{% endif %}</span>
       <span class="report-metric-icon file" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -74,14 +89,20 @@
         </svg>
       </span>
     </div>
+    {% if filtros_activos %}
+    <strong class="report-metric-value">{{ archivos_filtrados_area.work }}</strong>
+    <span class="report-metric-label">Archivos que cumplen el filtro</span>
+    <p class="report-metric-detail">de {{ total_work_archivos }} indexados en Work</p>
+    {% else %}
     <strong class="report-metric-value">{{ total_work_archivos }}</strong>
     <span class="report-metric-label">Archivos indexados</span>
     <p class="report-metric-detail">Documentos disponibles en el área Work</p>
+    {% endif %}
   </article>
 
   <article class="report-metric-card">
     <div class="report-metric-heading">
-      <span class="report-metric-kicker">ARCHIVOS · FDAs</span>
+      <span class="report-metric-kicker">ARCHIVOS · FDAs{% if filtros_activos %} <span class="report-filter-flag">filtrado</span>{% endif %}</span>
       <span class="report-metric-icon fda" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
@@ -89,9 +110,15 @@
         </svg>
       </span>
     </div>
+    {% if filtros_activos %}
+    <strong class="report-metric-value">{{ archivos_filtrados_area.fda }}</strong>
+    <span class="report-metric-label">Archivos que cumplen el filtro</span>
+    <p class="report-metric-detail">de {{ total_fda_archivos }} indexados en FDAs</p>
+    {% else %}
     <strong class="report-metric-value">{{ total_fda_archivos }}</strong>
     <span class="report-metric-label">Archivos indexados</span>
     <p class="report-metric-detail">Documentos disponibles en FDAs</p>
+    {% endif %}
   </article>
 </section>
 
@@ -191,6 +218,10 @@
     {% endfor %}
   </div>
 </div>
+
+{% if graficos %}
+{% include "_graficos_reporte.html" %}
+{% endif %}
 
 <div class="card">
   <div class="card-header">

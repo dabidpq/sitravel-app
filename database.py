@@ -403,14 +403,28 @@ def eliminar_rutas_dropbox_cache(rutas: List[str]) -> None:
         conn.commit()
 
 
-def query_dropbox_local(termino: str = "", limite: int = 100) -> List[Dict]:
+def query_dropbox_local(termino: str = "", limite: int = 100, prefijo: str = "") -> List[Dict]:
     """
     Busca archivos o carpetas en SQLite de forma local
     ordenados del más nuevo al más viejo.
+    Si se indica `prefijo` (por ejemplo "/work/cliente/"), solo busca dentro de esa carpeta.
     """
     with get_db_connection() as conn:
         cursor = conn.cursor()
-        if termino:
+        if termino and prefijo:
+            like_term = f"%{termino}%"
+            cursor.execute(
+                """
+                SELECT dropbox_id, name, path_lower, path_display, size, server_modified, is_folder
+                FROM dropbox_cache
+                WHERE path_lower LIKE ?
+                  AND (name LIKE ? OR path_display LIKE ?)
+                ORDER BY server_modified DESC
+                LIMIT ?
+                """,
+                (prefijo.casefold() + "%", like_term, like_term, limite),
+            )
+        elif termino:
             like_term = f"%{termino}%"
             cursor.execute(
                 """

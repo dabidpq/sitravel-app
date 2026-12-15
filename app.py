@@ -14,6 +14,7 @@ from functools import lru_cache, wraps
 from flask_wtf.csrf import CSRFProtect
 from markupsafe import Markup, escape
 from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.table import Table, TableStyleInfo
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -40,6 +41,7 @@ from database import (
     save_dropbox_sync_state,
 )
 from dropbox_service import dropbox_service, DropboxSyncService, _limpiar_nombre_dropbox
+from respaldo import estado_respaldo, iniciar_respaldo_programado, realizar_respaldo
 from datetime import date, datetime
 import csv
 import io
@@ -69,6 +71,86 @@ CSRFProtect(app)
 init_db(Config.INITIAL_ADMIN_EMAIL, Config.INITIAL_ADMIN_PASSWORD)
 init_dropbox_cache_table()
 init_dropbox_feature_tables()
+
+
+# ── RESPALDO AUTOMÁTICO DE LA BASE (solo producción) ───────────────────────────
+def _respaldo_habilitado():
+    carpeta = Config.RESPALDO_CARPETA.rstrip("/").casefold()
+    dentro_de_trabajo = any(
+        carpeta == raiz or carpeta.startswith(raiz + "/")
+        for raiz in (
+            (dropbox_service.folder_work or "/work").rstrip("/").casefold(),
+            (dropbox_service.folder_fda or "/FDAs").rstrip("/").casefold(),
+        )
+    )
+    return (
+        Config.RESPALDO_ACTIVO
+        and Config.ENVIRONMENT == "production"
+        and dropbox_service.disponible
+        and carpeta.startswith("/")
+        and not dentro_de_trabajo
+    )
+
+
+if _respaldo_habilitado():
+    iniciar_respaldo_programado(
+        dropbox_service, Config.RESPALDO_CARPETA, Config.RESPALDO_HORAS, app.logger
+    )
+
+
+# ── LÍMITE DE INTENTOS DE INICIO DE SESIÓN ─────────────────────────────────────
+LOGIN_VENTANA_SEG = 15 * 60
+LOGIN_MAX_POR_IP = 5          # intentos fallidos por dirección IP
+LOGIN_MAX_POR_CUENTA = 20     # intentos fallidos por cuenta, desde cualquier IP
+_intentos_login = {}
+_intentos_login_lock = threading.Lock()
+
+
+def _ip_cliente():
+    # Render agrega la IP real del visitante al inicio de X-Forwarded-For.
+    reenviada = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return reenviada or request.remote_addr or "desconocida"
+
+
+def _claves_login(identificador):
+    return [
+        (("ip", _ip_cliente()), LOGIN_MAX_POR_IP),
+        (("cuenta", (identificador or "").strip().casefold()), LOGIN_MAX_POR_CUENTA),
+    ]
+
+
+def _minutos_bloqueo_login(identificador):
+    """Minutos restantes de bloqueo, o 0 si se puede intentar."""
+    ahora = time.time()
+    restante = 0
+    with _intentos_login_lock:
+        for clave, limite in _claves_login(identificador):
+            marcas = [t for t in _intentos_login.get(clave, []) if ahora - t < LOGIN_VENTANA_SEG]
+            _intentos_login[clave] = marcas
+            if len(marcas) >= limite:
+                restante = max(restante, LOGIN_VENTANA_SEG - (ahora - marcas[-limite]))
+    return int(restante // 60) + 1 if restante else 0
+
+
+def _registrar_login_fallido(identificador):
+    ahora = time.time()
+    with _intentos_login_lock:
+        if len(_intentos_login) > 5000:  # evita que crezca sin límite
+            for clave in [c for c, m in _intentos_login.items() if not m or ahora - m[-1] >= LOGIN_VENTANA_SEG]:
+                _intentos_login.pop(clave, None)
+        for clave, _limite in _claves_login(identificador):
+            _intentos_login.setdefault(clave, []).append(ahora)
+    app.logger.warning("Inicio de sesión fallido desde %s", _ip_cliente())
+
+
+def _limpiar_intentos_login(identificador):
+    with _intentos_login_lock:
+        for clave, _limite in _claves_login(identificador):
+            _intentos_login.pop(clave, None)
+
+
+# ── EXPORTACIÓN PESADA: UNA A LA VEZ ───────────────────────────────────────────
+_exportacion_excel_en_curso = threading.Semaphore(1)
 
 
 @app.errorhandler(413)
@@ -256,6 +338,42 @@ def tipo_archivo(nombre):
     return _TIPOS_ARCHIVO.get(extension, extension.lstrip(".").upper())
 
 
+_EXTENSIONES_VISTA_PREVIA = (".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".txt", ".csv")
+
+
+def es_ruta_work(ruta):
+    work_clean, _ = _rutas_permitidas_dropbox()
+    ruta_norm = (ruta or "").casefold().rstrip("/")
+    return ruta_norm == work_clean or ruta_norm.startswith(work_clean + "/")
+
+
+def describir_elemento_dropbox(fila):
+    """Convierte una fila del índice en un resultado listo para mostrar."""
+    nombre = fila.get("name", "")
+    ruta = fila.get("path_display") or fila.get("path_lower") or ""
+    es_carpeta = bool(fila.get("is_folder"))
+    area, carpeta = area_y_carpeta(ruta)
+    padre = ruta.rsplit("/", 1)[0] if "/" in ruta else ""
+    # Solo las carpetas de Work se pueden explorar; para FDAs se busca por nombre.
+    destino = ruta if es_carpeta else padre
+    if es_ruta_work(destino):
+        url_carpeta = url_for("dropbox_ver", ruta=destino)
+    else:
+        url_carpeta = url_for("dropbox_ver", q=nombre if es_carpeta else carpeta or None)
+    return {
+        "nombre": nombre,
+        "ruta": ruta,
+        "es_carpeta": es_carpeta,
+        "tipo": "Carpeta" if es_carpeta else tipo_archivo(nombre),
+        "area": area,
+        "carpeta": carpeta,
+        "modificado": fila.get("server_modified", "") or "",
+        "tamanio": fila.get("size", 0) or 0,
+        "vista_previa": (not es_carpeta) and nombre.casefold().endswith(_EXTENSIONES_VISTA_PREVIA),
+        "url_carpeta": url_carpeta,
+    }
+
+
 def area_y_carpeta(ruta):
     """Devuelve ('Work' | 'FDAs', nombre de la carpeta que contiene el archivo)."""
     partes = [p for p in (ruta or "").split("/") if p]
@@ -432,6 +550,7 @@ def _normalizar_texto(texto):
     )
 
 
+@lru_cache(maxsize=131072)
 def _es_ruta_anos_pasados(ruta):
     return any(
         _normalizar_texto(segmento.strip()) == "anos pasados"
@@ -439,7 +558,7 @@ def _es_ruta_anos_pasados(ruta):
     )
 
 
-@lru_cache(maxsize=65536)
+@lru_cache(maxsize=131072)
 def _fecha_nombre_archivo(nombre):
     if not nombre:
         return None
@@ -582,6 +701,14 @@ def login():
     if request.method == "POST":
         identificador = request.form.get("correo", "").strip()
         contrasena = request.form.get("contrasena", "")
+        minutos = _minutos_bloqueo_login(identificador)
+        if minutos:
+            app.logger.warning("Inicio de sesión bloqueado temporalmente para %s", _ip_cliente())
+            error = (
+                "Demasiados intentos fallidos. Por seguridad, espera "
+                f"{minutos} {'minuto' if minutos == 1 else 'minutos'} antes de volver a intentar."
+            )
+            return render_template("login.html", error=error, dropbox_ok=dropbox_service.disponible), 429
         conn = get_connection()
         usuario = conn.execute(
             "SELECT * FROM usuarios WHERE correo = ? OR nombre = ?",
@@ -589,11 +716,13 @@ def login():
         ).fetchone()
         conn.close()
         if usuario and check_password_hash(usuario["contrasena_hash"], contrasena):
+            _limpiar_intentos_login(identificador)
             session.clear()
             session.permanent = True
             session["usuario_id"] = usuario["id"]
             session["usuario_nombre"] = usuario["nombre"]
             return redirect(url_for("dashboard"))
+        _registrar_login_fallido(identificador)
         error = "Correo o contraseña incorrectos."
     return render_template("login.html", error=error, dropbox_ok=dropbox_service.disponible)
 
@@ -1143,36 +1272,51 @@ def exportar_viajeros_excel():
 @login_required
 def viajeros_buscar():
     q = request.args.get("q", "").strip()
-    resultados = _resultados_busqueda_viajeros(q)
-    archivos_formateados = []
+    area = (request.args.get("area") or "todo").strip().casefold()
+    if area not in {"todo", "viajeros", "work", "fda"}:
+        area = "todo"
+    work_clean, fda_clean = _rutas_permitidas_dropbox()
+
+    registrados = []
+    carpetas = {"work": [], "fda": []}
+    archivos = {"work": [], "fda": []}
     recientes_viajeros = []
     recientes_archivos = []
     limite_archivos = 80
 
     if q:
-        filas_dbx = query_dropbox_local(termino=q, limite=limite_archivos)
-        for fila in filas_dbx:
-            if fila.get("is_folder"):
-                continue
-            nombre = fila.get("name", "")
+        conn = get_connection()
+        try:
+            like = f"%{q}%"
+            registrados = [
+                dict(r) for r in conn.execute(
+                    """SELECT * FROM viajeros
+                       WHERE nombres LIKE ? OR apellidos LIKE ? OR telefono LIKE ? OR email LIKE ?
+                          OR (nombres || ' ' || apellidos) LIKE ?
+                       ORDER BY apellidos""",
+                    (like, like, like, like, like),
+                ).fetchall()
+            ]
+        finally:
+            conn.close()
+
+        for fila in query_dropbox_carpetas_local(termino=q, limite=120):
             ruta = fila.get("path_display") or fila.get("path_lower") or ""
-            if not _es_ruta_permitida(ruta):
+            if not _es_ruta_permitida(ruta) or (fila.get("name") or "").startswith("."):
                 continue
-            if nombre.startswith(".") or nombre.startswith(".tmp"):
-                continue
-            area, carpeta = area_y_carpeta(ruta)
-            archivos_formateados.append({
-                "nombre": nombre,
-                "ruta": ruta,
-                "modificado": fila.get("server_modified", ""),
-                "tamanio": fila.get("size", 0),
-                "tipo": tipo_archivo(nombre),
-                "area": area,
-                "carpeta": carpeta,
-            })
+            clave = "work" if es_ruta_work(ruta) else "fda"
+            carpetas[clave].append(describir_elemento_dropbox(fila))
+
+        for clave, raiz in (("work", work_clean), ("fda", fda_clean)):
+            for fila in query_dropbox_local(termino=q, limite=limite_archivos, prefijo=raiz + "/"):
+                if fila.get("is_folder"):
+                    continue
+                nombre = fila.get("name", "")
+                if nombre.startswith(".") or nombre.startswith(".tmp"):
+                    continue
+                archivos[clave].append(describir_elemento_dropbox(fila))
     else:
-        # Pantalla vacía: últimos viajeros registrados y últimos archivos modificados.
-        work_clean, fda_clean = _rutas_permitidas_dropbox()
+        # Pantalla inicial: últimos viajeros registrados y últimos archivos modificados.
         conn = get_connection()
         try:
             recientes_viajeros = [
@@ -1181,56 +1325,52 @@ def viajeros_buscar():
                 ).fetchall()
             ]
             filas_archivos = conn.execute(
-                """SELECT name, path_display, server_modified
+                """SELECT name, path_display, path_lower, server_modified, size, is_folder
                    FROM dropbox_cache
                    WHERE is_folder = 0
                      AND name NOT LIKE '.tmp%'
                      AND name NOT LIKE '.%'
-                     AND (lower(path_display) LIKE ? OR lower(path_display) LIKE ?)
+                     AND (path_lower LIKE ? OR path_lower LIKE ?)
                    ORDER BY server_modified DESC
                    LIMIT 10""",
                 (f"{work_clean}/%", f"{fda_clean}/%"),
             ).fetchall()
         finally:
             conn.close()
-        for fila in filas_archivos:
-            ruta = fila["path_display"]
-            area, carpeta = area_y_carpeta(ruta)
-            recientes_archivos.append({
-                "nombre": fila["name"],
-                "ruta": ruta,
-                "modificado": fila["server_modified"] or "",
-                "tipo": tipo_archivo(fila["name"]),
-                "area": area,
-                "carpeta": carpeta,
-            })
+        recientes_archivos = [describir_elemento_dropbox(dict(f)) for f in filas_archivos]
 
-    total_registrados = sum(1 for r in resultados if not r.get("es_carpeta_dropbox"))
-    total_carpetas = len(resultados) - total_registrados
+    def _orden_fecha(lista):
+        return sorted(lista, key=lambda x: x["modificado"] or "", reverse=True)
 
-    resultados_dropbox = {
-        "ok": True,
-        "archivos": archivos_formateados,
-        "mensaje": None,
-        "limitado": len(archivos_formateados) >= limite_archivos,
+    conteos = {
+        "viajeros": len(registrados) + len(carpetas["work"]),
+        "work": len(carpetas["work"]) + len(archivos["work"]),
+        "fda": len(carpetas["fda"]) + len(archivos["fda"]),
     }
+    conteos["todo"] = len(registrados) + conteos["work"] + conteos["fda"]
 
     if request.headers.get("Accept") == "application/json" or request.args.get("format") == "json":
         return jsonify({
             "status": "ok",
-            "viajeros": resultados,
-            "resultados_dropbox": resultados_dropbox,
+            "viajeros": registrados,
+            "carpetas": carpetas,
+            "archivos": archivos,
         })
 
     return render_template(
         "buscar.html",
-        resultados=resultados,
-        resultados_dropbox=resultados_dropbox,
-        total_registrados=total_registrados,
-        total_carpetas=total_carpetas,
+        query=q,
+        area=area,
+        registrados=registrados,
+        carpetas_work=carpetas["work"],
+        carpetas_fda=carpetas["fda"],
+        archivos_work=_orden_fecha(archivos["work"]),
+        archivos_fda=_orden_fecha(archivos["fda"]),
+        archivos_todos=_orden_fecha(archivos["work"] + archivos["fda"]),
+        limite_archivos=limite_archivos,
+        conteos=conteos,
         recientes_viajeros=recientes_viajeros,
         recientes_archivos=recientes_archivos,
-        query=q,
         dropbox_ok=dropbox_service.disponible,
     )
 
@@ -1447,21 +1587,20 @@ def dropbox_ver():
         total_archivos_fda,
     ) = paginar_archivos(archivos_fda_filtrados, "fda_page")
 
-    q = "" if ruta_work_relativa else request.args.get("q", "").strip()
+    # Búsqueda en el índice local: en Work y FDAs, o solo dentro de la carpeta abierta.
+    q = request.args.get("q", "").strip()
     if q:
-        locales = [
-            {
-                "nombre": f.get("name", ""),
-                "ruta": f.get("path_display") or f.get("path_lower") or "",
-                "tipo": "Carpeta" if f.get("is_folder") else "Archivo",
-                "tamanio": f.get("size", 0),
-                "modificado": f.get("server_modified", ""),
-            }
-            for f in query_dropbox_local(termino=q, limite=100)
-            if _es_ruta_permitida(
-                f.get("path_display") or f.get("path_lower") or ""
-            )
-        ]
+        prefijo = (ruta_work.rstrip("/") + "/") if ruta_work_relativa else ""
+        locales = []
+        for f in query_dropbox_local(termino=q, limite=150, prefijo=prefijo):
+            ruta_f = f.get("path_display") or f.get("path_lower") or ""
+            if not _es_ruta_permitida(ruta_f):
+                continue
+            if (f.get("name") or "").startswith("."):
+                continue
+            elemento = describir_elemento_dropbox(f)
+            # filtrar_archivos distingue carpetas por tipo == "Carpeta"
+            locales.append(elemento)
         locales = filtrar_archivos(locales)
         busqueda = {"ok": True, "archivos": locales, "mensaje": None}
     else:
@@ -1548,7 +1687,27 @@ def dropbox_ver():
         rutas_favoritas=get_dropbox_favorite_paths(),
         carpetas_recientes=recientes_work,
         historial_sincronizacion=get_dropbox_sync_history(),
+        respaldo=estado_respaldo,
+        respaldo_habilitado=_respaldo_habilitado(),
     )
+
+
+@app.route("/respaldo/ahora", methods=["POST"])
+@login_required
+def respaldo_ahora():
+    if not _respaldo_habilitado():
+        flash(
+            "El respaldo automático funciona en el sistema publicado (Render) con Dropbox configurado; "
+            "en el equipo local está desactivado para no reemplazar los respaldos reales.",
+            "info",
+        )
+        return redirect(url_for("dropbox_ver"))
+    resultado = realizar_respaldo(dropbox_service, Config.RESPALDO_CARPETA)
+    if resultado["ok"]:
+        flash(f"Respaldo guardado en Dropbox: {resultado['ruta']}", "success")
+    else:
+        flash("No se pudo guardar el respaldo. Inténtalo de nuevo en unos minutos.", "error")
+    return redirect(url_for("dropbox_ver"))
 
 
 @app.route("/api/dropbox/sincronizar", methods=["POST"])
@@ -2010,6 +2169,17 @@ def exportar_csv():
 @app.route("/reportes/exportar-excel")
 @login_required
 def exportar_excel():
+    # Generar el Excel completo es pesado: solo uno a la vez para no trabar el servidor.
+    if not _exportacion_excel_en_curso.acquire(blocking=False):
+        flash("Ya se está generando un Excel. Espera unos segundos e inténtalo de nuevo.", "info")
+        return redirect(url_for("reportes", **request.args.to_dict()))
+    try:
+        return _exportar_excel_reporte()
+    finally:
+        _exportacion_excel_en_curso.release()
+
+
+def _exportar_excel_reporte():
     try:
         area, desde, hasta = _validar_filtros_reporte(request.args)
         orden_modificacion = _validar_orden_modificacion(request.args)
@@ -2017,14 +2187,35 @@ def exportar_excel():
         abort(400, description=str(exc))
 
     fda_clean = _rutas_permitidas_dropbox()[1]
-    encabezados = [
-        "Archivo",
-        "Área",
-        "Ubicación",
-        "Fecha usada para reportar",
-        "Modificación Dropbox",
-        "Tamaño (bytes)",
-    ]
+
+
+    # Estilos (iguales a la exportación de Buscar)
+    fuente_titulo = Font(name="Aptos Display", size=16, bold=True, color="FFFFFF")
+    relleno_titulo = PatternFill("solid", fgColor="17365D")
+    fuente_sub = Font(name="Aptos", size=10, color="44546A")
+    relleno_sub = PatternFill("solid", fgColor="D9EAF7")
+    fuente_enc = Font(name="Aptos", bold=True, color="FFFFFF")
+    relleno_enc = PatternFill("solid", fgColor="1F4E78")
+    fuente_seccion = Font(name="Aptos", size=12, bold=True, color="17365D")
+    fuente_negrita = Font(name="Aptos", bold=True)
+    centro_v = Alignment(vertical="center")
+
+    def celda(hoja, valor, fuente=None, relleno=None, formato=None, alineacion=None):
+        c = WriteOnlyCell(hoja, value=valor)
+        if fuente:
+            c.font = fuente
+        if relleno:
+            c.fill = relleno
+        if formato:
+            c.number_format = formato
+        if alineacion:
+            c.alignment = alineacion
+        return c
+
+    def fila_banda(hoja, texto, columnas, fuente, relleno):
+        return [celda(hoja, texto, fuente, relleno, alineacion=centro_v)] + [
+            celda(hoja, None, relleno=relleno) for _ in range(columnas - 1)
+        ]
 
     def texto_seguro_excel(valor):
         texto = str(valor or "")
@@ -2032,26 +2223,120 @@ def exportar_excel():
             return "'" + texto
         return texto
 
-    libro = Workbook(write_only=True)
-    hoja = libro.create_sheet(title="Documentos")
-    hoja.freeze_panes = "A2"
-    hoja.append(encabezados)
+    etiqueta_area = {"all": "Work y FDAs", "work": "Work", "fda": "FDAs"}[area]
+    texto_filtros = (
+        f"Área: {etiqueta_area}  |  Desde: {desde or 'inicio'}  |  Hasta: {hasta or 'hoy'}"
+    )
+    generado = datetime.now().strftime("%d/%m/%Y %H:%M")
 
+    libro = Workbook(write_only=True)
+
+    # ── Hoja 1: Resumen (se crea primero y se llena al final, con los conteos del recorrido) ──
+    resumen = libro.create_sheet(title="Resumen")
+    resumen.sheet_view.showGridLines = False
+    resumen.column_dimensions["A"].width = 46
+    resumen.column_dimensions["B"].width = 18
+    resumen.row_dimensions[1].height = 30
+
+    # ── Hoja 2: Documentos ──
+    hoja = libro.create_sheet(title="Documentos")
+    hoja.sheet_view.showGridLines = False
+    hoja.freeze_panes = "A5"
+    encabezados = [
+        "Archivo",
+        "Área",
+        "Ubicación",
+        "Fecha usada para reportar",
+        "Modificación Dropbox",
+        "Tamaño (KB)",
+    ]
+    for letra, ancho in zip("ABCDEF", (52, 10, 70, 16, 16, 13)):
+        hoja.column_dimensions[letra].width = ancho
+    hoja.row_dimensions[1].height = 30
+    hoja.row_dimensions[4].height = 30
+    columnas = len(encabezados)
+    hoja.append(fila_banda(hoja, "Documentos de Dropbox — SITRAVEL", columnas, fuente_titulo, relleno_titulo))
+    hoja.append(fila_banda(hoja, texto_filtros, columnas, fuente_sub, relleno_sub))
+    hoja.append([])
+    alineacion_enc = Alignment(vertical="center", wrap_text=True)
+    hoja.append([celda(hoja, e, fuente_enc, relleno_enc, alineacion=alineacion_enc) for e in encabezados])
+
+    ultima_fila = 4
+    work_raiz = _rutas_permitidas_dropbox()[0] + "/"
+    conteo_area = {"Work": 0, "FDAs": 0}
+    conteo_tipo = {}
+    conteo_mes = {}
+    conteo_cliente = {}
     for registro in _iter_filas_exportacion_reporte(
         area, desde, hasta, orden_modificacion
     ):
         ruta = registro["path_display"] or ""
-        valores = [
-            texto_seguro_excel(registro["name"]),
-            _area_archivo(ruta, fda_clean),
-            texto_seguro_excel(ruta),
+        area_fila = _area_archivo(ruta, fda_clean)
+        conteo_area[area_fila] += 1
+        tipo = _tipo_reporte(registro["name"])
+        conteo_tipo[tipo] = conteo_tipo.get(tipo, 0) + 1
+        if registro["report_date"]:
+            mes = registro["report_date"][:7]
+            conteo_mes[mes] = conteo_mes.get(mes, 0) + 1
+        if area_fila == "Work" and ruta.casefold().startswith(work_raiz):
+            resto = ruta[len(work_raiz):]
+            if "/" in resto:
+                carpeta = resto.split("/", 1)[0]
+                if carpeta.casefold() not in CARPETAS_WORK_NO_VIAJEROS:
+                    conteo_cliente[carpeta] = conteo_cliente.get(carpeta, 0) + 1
+        fecha_reporte = (
             datetime.strptime(registro["report_date"], "%Y-%m-%d").date()
-            if registro["report_date"] else None,
+            if registro["report_date"] else None
+        )
+        fecha_mod = (
             datetime.strptime(registro["modified_date"], "%Y-%m-%d").date()
-            if registro["modified_date"] else None,
-            registro["size"] or 0,
-        ]
-        hoja.append(valores)
+            if registro["modified_date"] else None
+        )
+        hoja.append([
+            texto_seguro_excel(enmascarar_demo(registro["name"])),
+            area_fila,
+            texto_seguro_excel(enmascarar_demo(ruta)),
+            celda(hoja, fecha_reporte, formato="dd/mm/yyyy"),
+            celda(hoja, fecha_mod, formato="dd/mm/yyyy"),
+            celda(hoja, round((registro["size"] or 0) / 1024, 1), formato="#,##0.0"),
+        ])
+        ultima_fila += 1
+    hoja.auto_filter.ref = f"A4:F{max(ultima_fila, 5)}"
+
+    total = conteo_area["Work"] + conteo_area["FDAs"]
+    resumen.append(fila_banda(resumen, "Reporte de documentos — SITRAVEL", 2, fuente_titulo, relleno_titulo))
+    resumen.append(fila_banda(
+        resumen,
+        f"Generado el {generado}  |  {texto_filtros}  |  Archivos: {total:,}".replace(",", "."),
+        2, fuente_sub, relleno_sub,
+    ))
+    resumen.append([])
+
+    def seccion(titulo, filas):
+        resumen.append([celda(resumen, titulo, fuente_seccion)])
+        resumen.append([
+            celda(resumen, "Concepto", fuente_enc, relleno_enc),
+            celda(resumen, "Archivos", fuente_enc, relleno_enc),
+        ])
+        for etiqueta, valor in filas:
+            resumen.append([celda(resumen, etiqueta), celda(resumen, valor, formato="#,##0")])
+        resumen.append([])
+
+    seccion("Totales con los filtros aplicados", [
+        ("Archivos en Work", conteo_area["Work"]),
+        ("Archivos en FDAs", conteo_area["FDAs"]),
+        ("Total", total),
+    ])
+    seccion("Tipos de archivo", sorted(conteo_tipo.items(), key=lambda x: -x[1]))
+    meses_ordenados = sorted(conteo_mes.items())[-12:]
+    seccion("Archivos por mes (últimos 12 con datos)", [
+        (f"{_MESES_CORTOS[int(m[5:7]) - 1]} {m[:4]}", v) for m, v in meses_ordenados
+    ])
+    if conteo_cliente:
+        seccion("Clientes con más archivos (carpetas de Work)", [
+            (enmascarar_demo(nombre), v)
+            for nombre, v in sorted(conteo_cliente.items(), key=lambda x: -x[1])[:8]
+        ])
 
     archivo_temporal = tempfile.NamedTemporaryFile(
         mode="w+b",
@@ -2166,6 +2451,20 @@ def reportes():
     ).fetchall():
         por_area[fila["area"]] = fila["cantidad"]
 
+    # Con filtros activos, las tarjetas superiores muestran las cifras filtradas.
+    filtros_activos = area != "all" or bool(desde) or bool(hasta)
+    carpetas_con_actividad = None
+    if filtros_activos and area in {"all", "work"}:
+        inicio_carpeta = len(work_clean) + 2
+        carpetas_con_actividad = conn.execute(
+            f"""SELECT COUNT(DISTINCT lower(substr(path_display, ?, instr(substr(path_display, ?), '/') - 1)))
+                FROM dropbox_cache
+                WHERE {where_sql}
+                  AND lower(path_display) LIKE ?
+                  AND instr(substr(path_display, ?), '/') > 0""",
+            [inicio_carpeta, inicio_carpeta] + params + [like_work, inicio_carpeta],
+        ).fetchone()[0]
+
     max_area = max(por_area.values(), default=0)
     documentos_por_area = [
         {
@@ -2213,6 +2512,7 @@ def reportes():
             else "Fecha de modificación en Dropbox"
         )
         recientes_archivos.append(documento)
+    graficos = _graficos_reporte(conn, where_sql, params, area, desde, hasta)
     conn.close()
 
     export_url = url_for(
@@ -2239,9 +2539,116 @@ def reportes():
         pagina=pagina,
         total_paginas=total_paginas,
         export_url=export_url,
+        graficos=graficos,
+        filtros_activos=filtros_activos,
+        carpetas_con_actividad=carpetas_con_actividad,
+        archivos_filtrados_area=por_area,
         dropbox_ok=dropbox_service.disponible,
         sync_state=get_dropbox_sync_state(),
     )
+
+
+def _tipo_reporte(nombre):
+    """Misma clasificación de tipos que el gráfico de Reportes."""
+    n = (nombre or "").lower()
+    if n.endswith(".pdf"):
+        return "PDF"
+    if n.endswith((".xls", ".xlsx", ".xlsm", ".csv")):
+        return "Excel / CSV"
+    if n.endswith((".doc", ".docx")):
+        return "Word"
+    if n.endswith((".jpg", ".jpeg", ".png", ".heic", ".gif", ".webp")):
+        return "Imágenes"
+    return "Otros"
+
+
+_MESES_CORTOS = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+
+# Misma fecha de reporte que usan los filtros: fecha del nombre en PDFs y años pasados,
+# fecha de modificación en Dropbox para el resto.
+_FECHA_REPORTE_SQL = """CASE
+    WHEN ruta_anos_pasados(path_display) = 1 THEN fecha_nombre_archivo(name)
+    WHEN lower(name) LIKE '%.pdf' THEN fecha_nombre_archivo(name)
+    ELSE date(server_modified, 'localtime')
+END"""
+
+
+def _con_porcentajes(items):
+    maximo = max((i["valor"] for i in items), default=0)
+    for i in items:
+        i["porcentaje"] = round(i["valor"] * 100 / maximo, 1) if maximo else 0
+    return items
+
+
+def _graficos_reporte(conn, where_sql, params, area, desde, hasta):
+    """Datos de los gráficos de Reportes, calculados solo con el índice local.
+
+    Cualquier error devuelve None: la página se muestra sin gráficos en lugar de fallar.
+    """
+    try:
+        # 1. Archivos por mes (últimos 12 meses del rango filtrado)
+        fin = date.fromisoformat(hasta) if hasta else date.today()
+        inicio_rango = date.fromisoformat(desde) if desde else None
+        meses = []
+        anio, mes = fin.year, fin.month
+        for _ in range(12):
+            meses.append((anio, mes))
+            if inicio_rango and (anio, mes) <= (inicio_rango.year, inicio_rango.month):
+                break
+            mes -= 1
+            if mes == 0:
+                anio, mes = anio - 1, 12
+        meses.reverse()
+        # Una sola pasada por los archivos filtrados para los tres gráficos.
+        work_clean, _ = _rutas_permitidas_dropbox()
+        work_raiz = work_clean + "/"
+        incluir_clientes = area in {"all", "work"}
+        conteo_mes, conteo_tipo, conteo_cliente = {}, {}, {}
+        for nombre_archivo, ruta, fecha in conn.execute(
+            f"""SELECT name, path_display, ({_FECHA_REPORTE_SQL})
+                FROM dropbox_cache WHERE {where_sql}""",
+            params,
+        ):
+            if fecha:
+                conteo_mes[fecha[:7]] = conteo_mes.get(fecha[:7], 0) + 1
+            tipo = _tipo_reporte(nombre_archivo)
+            conteo_tipo[tipo] = conteo_tipo.get(tipo, 0) + 1
+            if incluir_clientes and (ruta or "").lower().startswith(work_raiz):
+                resto = ruta[len(work_raiz):]
+                if "/" in resto:
+                    carpeta = resto.split("/", 1)[0]
+                    clave = carpeta.casefold()
+                    if clave not in CARPETAS_WORK_NO_VIAJEROS:
+                        actual = conteo_cliente.get(clave)
+                        conteo_cliente[clave] = (carpeta, (actual[1] if actual else 0) + 1)
+
+        por_mes = _con_porcentajes([
+            {
+                "etiqueta": f"{_MESES_CORTOS[m - 1]} {str(a)[2:]}",
+                "etiqueta_larga": f"{_MESES_CORTOS[m - 1]} {a}",
+                "valor": conteo_mes.get(f"{a:04d}-{m:02d}", 0),
+            }
+            for a, m in meses
+        ])
+        top_clientes = _con_porcentajes([
+            {"etiqueta": nombre, "valor": valor}
+            for nombre, valor in sorted(conteo_cliente.values(), key=lambda x: -x[1])[:8]
+        ])
+        tipos = _con_porcentajes([
+            {"etiqueta": etiqueta, "valor": valor}
+            for etiqueta, valor in sorted(conteo_tipo.items(), key=lambda x: -x[1])
+        ])
+
+        return {
+            "por_mes": por_mes,
+            "total_mes": sum(i["valor"] for i in por_mes),
+            "max_mes": max((i["valor"] for i in por_mes), default=0),
+            "top_clientes": top_clientes,
+            "tipos": tipos,
+        }
+    except Exception:
+        app.logger.exception("No se pudieron calcular los gráficos de Reportes.")
+        return None
 
 
 if __name__ == "__main__":

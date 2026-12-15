@@ -36,5 +36,12 @@ class Config:
     except ValueError:
         SESSION_HORAS = 8
     PERMANENT_SESSION_LIFETIME = timedelta(hours=SESSION_HORAS)
+    # Respaldo automático de la base en Dropbox (solo en producción).
+    RESPALDO_ACTIVO = (os.getenv("SITRAVEL_RESPALDO", "1") or "1").strip() == "1"
+    RESPALDO_CARPETA = (os.getenv("SITRAVEL_RESPALDO_CARPETA", "/SITRAVEL respaldos") or "/SITRAVEL respaldos").strip()
+    try:
+        RESPALDO_HORAS = max(1, int((os.getenv("SITRAVEL_RESPALDO_HORAS", "24") or "24").strip()))
+    except ValueError:
+        RESPALDO_HORAS = 24
     # Modo demostración: enmascara nombres de clientes reales en pantalla.
     DEMO_MODE = (os.getenv("SITRAVEL_DEMO_MODE", "0") or "0").strip() == "1"

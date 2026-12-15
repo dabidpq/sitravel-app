@@ -18,27 +18,19 @@
   {% endif %}
 {% endwith %}
 
-{% if not ruta_work_relativa %}
-<!-- Estado + sincronización -->
-<div class="card dropbox-overview">
-  <div class="card-body dropbox-status-body">
+<!-- Barra superior: estado, sincronización, búsqueda y filtros -->
+<div class="card explorer-toolbar">
+  {% if not ruta_work_relativa %}
+  <div class="explorer-toolbar-status">
     <div class="dropbox-status-main">
       {% if result_work.ok and result_fda.ok and not modo_cache %}
-        <span class="conn-status ok">
-          <span class="dot"></span>Conectado — carpetas accesibles
-        </span>
+        <span class="conn-status ok"><span class="dot"></span>Conectado — carpetas accesibles</span>
       {% elif modo_cache %}
-        <span class="conn-status off">
-          <span class="dot"></span>Respaldo local activo (SQLite)
-        </span>
+        <span class="conn-status off"><span class="dot"></span>Respaldo local activo (SQLite)</span>
       {% elif dropbox_ok %}
-        <span class="conn-status off">
-          <span class="dot"></span>Credenciales configuradas, pero hubo un error al leer las carpetas
-        </span>
+        <span class="conn-status off"><span class="dot"></span>Credenciales configuradas, pero hubo un error al leer las carpetas</span>
       {% else %}
-        <span class="conn-status off">
-          <span class="dot"></span>Sin token de Dropbox configurado
-        </span>
+        <span class="conn-status off"><span class="dot"></span>Sin token de Dropbox configurado</span>
       {% endif %}
       <details class="dropbox-root-paths">
         <summary>Rutas de almacenamiento</summary>
@@ -48,7 +40,6 @@
         </div>
       </details>
     </div>
-
     <div class="dropbox-status-actions">
       <div class="sync-loading" id="syncLoading">
         <div class="spin"></div>
@@ -66,15 +57,25 @@
         </button>
       </form>
       <div id="syncStatusMsg" class="text-sm text-light dropbox-sync-message" style="display:none;"></div>
+      <form action="{{ url_for('respaldo_ahora') }}" method="POST" class="respaldo-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-secondary btn-sm" title="Guarda una copia de la base de datos en Dropbox">Respaldar ahora</button>
+      </form>
     </div>
-
   </div>
-</div>
+  <p class="respaldo-estado">
+    {% if respaldo_habilitado %}
+      Respaldo automático de la base: diario en Dropbox (últimos 7 días).
+      {% if respaldo.ultimo_ok %}Último: {{ respaldo.ultimo_ok[:16].replace('T', ' ') }}.{% else %}Aún no se ha realizado en esta sesión del servidor.{% endif %}
+      {% if respaldo.ultimo_error %}<span class="respaldo-error">Último intento fallido.</span>{% endif %}
+    {% else %}
+      Respaldo automático desactivado en este equipo (solo funciona en el sistema publicado).
+    {% endif %}
+  </p>
+  {% endif %}
 
-<!-- Búsqueda en Dropbox -->
-<div class="card dropbox-search-card">
-  <div class="card-header"><h2>Buscar en Dropbox</h2></div>
-  <form method="GET" action="{{ url_for('dropbox_ver', ruta=ruta_work if ruta_work_relativa else None) }}">
+  <form class="explorer-search" method="GET" action="{{ url_for('dropbox_ver') }}">
+    {% if ruta_work_relativa %}<input type="hidden" name="ruta" value="{{ ruta_work }}">{% endif %}
     {% if filtro_tipo %}<input type="hidden" name="tipo" value="{{ filtro_tipo }}">{% endif %}
     {% if filtro_desde %}<input type="hidden" name="desde" value="{{ filtro_desde }}">{% endif %}
     {% if filtro_hasta %}<input type="hidden" name="hasta" value="{{ filtro_hasta }}">{% endif %}
@@ -83,165 +84,102 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
         </svg>
-        <input type="text" name="q" class="search-input"
+        <label class="sr-only" for="inputBuscarDropbox">Buscar en Dropbox</label>
+        <input type="text" name="q" id="inputBuscarDropbox" class="search-input"
                value="{{ query or '' }}"
-               placeholder="Nombre de cliente o archivo...">
+               placeholder="{{ 'Buscar dentro de esta carpeta…' if ruta_work_relativa else 'Buscar cliente o archivo en Work y FDAs…' }}">
       </div>
       <button type="submit" class="btn btn-primary">Buscar</button>
       {% if query %}
-        <a href="{{ url_for('dropbox_ver') }}" class="btn btn-secondary">Limpiar</a>
+        <a href="{{ url_for('dropbox_ver', ruta=ruta_work if ruta_work_relativa else None) }}" class="btn btn-secondary">Limpiar</a>
       {% endif %}
     </div>
   </form>
 
-  {% if query %}
-    {% if not busqueda.ok %}
-      <div style="padding:0 20px 16px;">
-        <div class="alert alert-error">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
-          </svg>
-          Error al buscar: {{ busqueda.mensaje }}
-        </div>
+  <details class="explorer-filters" {{ 'open' if filtro_tipo or filtro_desde or filtro_hasta else '' }}>
+    <summary>
+      Filtros por tipo y fecha
+      {% if filtro_tipo or filtro_desde or filtro_hasta %}<span class="badge badge-blue">activos</span>{% endif %}
+    </summary>
+    <form class="dropbox-filter-form" method="GET" action="{{ url_for('dropbox_ver') }}">
+      {% if ruta_work_relativa %}<input type="hidden" name="ruta" value="{{ ruta_work }}">{% endif %}
+      {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
+      <input type="hidden" name="work_page" value="1">
+      <input type="hidden" name="fda_page" value="1">
+      <label>
+        <span>Tipo</span>
+        <select name="tipo">
+          <option value="" {{ 'selected' if not filtro_tipo else '' }}>Todos</option>
+          <option value="archivo" {{ 'selected' if filtro_tipo == 'archivo' else '' }}>Archivos</option>
+          <option value="carpeta" {{ 'selected' if filtro_tipo == 'carpeta' else '' }}>Carpetas</option>
+        </select>
+      </label>
+      <label>
+        <span>Modificados desde</span>
+        <input type="date" name="desde" value="{{ filtro_desde }}">
+      </label>
+      <label>
+        <span>Modificados hasta</span>
+        <input type="date" name="hasta" value="{{ filtro_hasta }}">
+      </label>
+      <div class="dropbox-filter-actions">
+        <button class="btn btn-primary btn-sm" type="submit">Aplicar filtros</button>
+        <a class="btn btn-secondary btn-sm"
+           href="{{ url_for('dropbox_ver', ruta=ruta_work if ruta_work_relativa else None, q=query or None) }}">Quitar filtros</a>
       </div>
-    {% else %}
-    <div class="table-wrap">
-      <table class="dropbox-mobile-table dropbox-results-table">
-        <thead>
-          <tr>
-            <th>Archivo</th><th>Ruta</th><th>Modificado</th><th>Vista previa</th><th>Acción</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for f in busqueda.archivos %}
-          <tr class="{{ 'dropbox-folder-row' if f.tipo == 'Carpeta' else 'dropbox-file-row' }}">
-            <td class="dropbox-file-name">{{ f.nombre|demo }}</td>
-            <td>
-              <span class="dropbox-route-desktop ruta-text" title="{{ f.ruta|demo }}">{{ f.ruta|demo }}</span>
-              <details class="dropbox-route-mobile">
-                <summary>Ver ruta completa</summary>
-                <code>{{ f.ruta|demo }}</code>
-              </details>
-            </td>
-            <td class="text-sm text-muted">{{ f.modificado[:10] if f.modificado else '—' }}</td>
-            <td>
-              {% if f.tipo != 'Carpeta' and f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
-                <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
-                   data-dropbox-preview data-preview-name="{{ f.nombre|demo }}"
-                   href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
-              {% else %}
-                <span class="text-light text-sm">No disponible</span>
-              {% endif %}
-            </td>
-            <td>
-              {% if f.tipo != 'Carpeta' %}
-                <a class="btn btn-primary btn-sm" href="{{ url_for('dropbox_descargar', ruta=f.ruta) }}">Descargar</a>
-              {% else %}
-                <span class="text-light text-sm">—</span>
-              {% endif %}
-            </td>
-          </tr>
-          {% else %}
-          <tr class="empty-row">
-            <td colspan="5">Sin coincidencias para "{{ query }}".</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% endif %}
-  {% endif %}
+    </form>
+  </details>
+</div>
+
+{% if query %}
+<!-- Resultados de búsqueda -->
+<div class="card explorer-results">
+  <div class="card-header">
+    <h2>
+      Resultados
+      <span class="badge badge-blue" style="margin-left:6px;">{{ busqueda.archivos|length }}</span>
+    </h2>
+    <span class="text-sm text-light">
+      "{{ query }}" {{ 'dentro de esta carpeta' if ruta_work_relativa else 'en Work y FDAs' }}
+    </span>
+  </div>
+  {% with elementos=busqueda.archivos, termino=query,
+          mensaje_vacio=('No hay coincidencias para "' ~ query ~ '"' ~ (' en esta carpeta.' if ruta_work_relativa else ' en Work ni en FDAs.')) %}
+    {% include "_resultados_dropbox.html" %}
+  {% endwith %}
 </div>
 {% endif %}
 
-<!-- Filtros de documentos -->
-<div class="card dropbox-filters-card">
-  <div class="card-header">
-    <h2>Filtrar archivos y carpetas</h2>
-    <span class="text-sm text-light">
-      {% if ruta_work_relativa %}
-        Se aplica al contenido de esta carpeta
-      {% else %}
-        Se aplica a Work, FDAs y resultados de búsqueda
-      {% endif %}
-    </span>
+{% if not ruta_work_relativa and (carpetas_favoritas or carpetas_recientes) %}
+<!-- Acceso rápido compacto -->
+<div class="card explorer-shortcuts">
+  {% if carpetas_favoritas %}
+  <div class="explorer-shortcut-group">
+    <span class="explorer-shortcut-label">★ Favoritos</span>
+    <ul class="dropbox-shortcut-list explorer-chips">
+      {% for carpeta in carpetas_favoritas %}
+      <li>
+        <a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name|demo }}</a>
+        <form method="POST"
+              action="{{ url_for('dropbox_toggle_favorito', path=carpeta.path, name=carpeta.name, return_ruta=ruta_work, q=query or None, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None, work_page=pagina_work, fda_page=pagina_fda) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="dropbox-shortcut-remove" aria-label="Quitar {{ carpeta.name|demo }} de favoritos">×</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
   </div>
-  <form class="dropbox-filter-form" method="GET" action="{{ url_for('dropbox_ver') }}">
-    {% if ruta_work_relativa %}<input type="hidden" name="ruta" value="{{ ruta_work }}">{% endif %}
-    {% if query %}<input type="hidden" name="q" value="{{ query }}">{% endif %}
-    <input type="hidden" name="work_page" value="1">
-    <input type="hidden" name="fda_page" value="1">
-    <label>
-      <span>Tipo</span>
-      <select name="tipo">
-        <option value="" {{ 'selected' if not filtro_tipo else '' }}>Todos</option>
-        <option value="archivo" {{ 'selected' if filtro_tipo == 'archivo' else '' }}>Archivos</option>
-        <option value="carpeta" {{ 'selected' if filtro_tipo == 'carpeta' else '' }}>Carpetas</option>
-      </select>
-    </label>
-    <label>
-      <span>Modificados desde</span>
-      <input type="date" name="desde" value="{{ filtro_desde }}">
-    </label>
-    <label>
-      <span>Modificados hasta</span>
-      <input type="date" name="hasta" value="{{ filtro_hasta }}">
-    </label>
-    <div class="dropbox-filter-actions">
-      <button class="btn btn-primary btn-sm" type="submit">Aplicar filtros</button>
-      <a class="btn btn-secondary btn-sm"
-         href="{{ url_for('dropbox_ver', ruta=ruta_work if ruta_work_relativa else None, q=query or None) }}">
-        Limpiar
-      </a>
-    </div>
-  </form>
-</div>
-
-{% if not ruta_work_relativa %}
-<!-- Carpetas compartidas de acceso rápido -->
-<div class="card dropbox-quick-access">
-  <div class="card-header">
-    <div>
-      <h2>Acceso rápido</h2>
-      <span class="text-sm text-light">Favoritos y carpetas recientes, compartidos con la agencia</span>
-    </div>
+  {% endif %}
+  {% if carpetas_recientes %}
+  <div class="explorer-shortcut-group">
+    <span class="explorer-shortcut-label">Recientes</span>
+    <ul class="dropbox-shortcut-list explorer-chips">
+      {% for carpeta in carpetas_recientes[:8] %}
+      <li><a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name|demo }}</a></li>
+      {% endfor %}
+    </ul>
   </div>
-  <div class="dropbox-quick-access-grid">
-    <section>
-      <h3>Favoritos</h3>
-      {% if carpetas_favoritas %}
-      <ul class="dropbox-shortcut-list">
-        {% for carpeta in carpetas_favoritas %}
-        <li>
-          <a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name|demo }}</a>
-          <form method="POST"
-                action="{{ url_for('dropbox_toggle_favorito', path=carpeta.path, name=carpeta.name, return_ruta=ruta_work, q=query or None, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None, work_page=pagina_work, fda_page=pagina_fda) }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="dropbox-shortcut-remove" aria-label="Quitar {{ carpeta.name|demo }} de favoritos">×</button>
-          </form>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p class="dropbox-shortcut-empty">Todavía no hay carpetas favoritas.</p>
-      {% endif %}
-    </section>
-    <section>
-      <h3>Recientes</h3>
-      {% if carpetas_recientes %}
-      <ul class="dropbox-shortcut-list">
-        {% for carpeta in carpetas_recientes %}
-        <li>
-          <a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name|demo }}</a>
-          <span>{{ carpeta.accessed_at[:10] }}</span>
-        </li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <p class="dropbox-shortcut-empty">Las carpetas de Work que visites aparecerán aquí.</p>
-      {% endif %}
-    </section>
-  </div>
+  {% endif %}
 </div>
 {% endif %}
 
@@ -477,13 +415,13 @@
 {% endfor %}
 
 {% if not ruta_work_relativa %}
-<div class="card dropbox-history-card">
-  <div class="card-header">
+<details class="card dropbox-history-card explorer-history">
+  <summary class="card-header">
     <div>
       <h2>Historial de sincronización</h2>
-      <span class="text-sm text-light">Se conservan los eventos de los últimos 90 días</span>
+      <span class="text-sm text-light">Eventos de los últimos 90 días · clic para ver</span>
     </div>
-  </div>
+  </summary>
   {% if historial_sincronizacion %}
   <ul class="dropbox-history-list">
     {% for evento in historial_sincronizacion %}
@@ -504,19 +442,10 @@
   {% else %}
   <p class="dropbox-history-empty">Aún no se ha registrado una sincronización.</p>
   {% endif %}
-</div>
+</details>
 {% endif %}
 
-<div class="dropbox-preview-overlay" id="dropboxPreviewOverlay" hidden>
-  <section class="dropbox-preview-dialog" role="dialog" aria-modal="true"
-           aria-labelledby="dropboxPreviewTitle">
-    <header>
-      <h2 id="dropboxPreviewTitle">Vista previa</h2>
-      <button type="button" id="dropboxPreviewClose" aria-label="Cerrar vista previa">×</button>
-    </header>
-    <iframe id="dropboxPreviewFrame" title="Vista previa del documento"></iframe>
-  </section>
-</div>
+{% include "_vista_previa.html" %}
 </div>
 
 <script>
@@ -628,42 +557,6 @@
     });
   });
 
-  const previewOverlay = document.getElementById('dropboxPreviewOverlay');
-  const previewFrame = document.getElementById('dropboxPreviewFrame');
-  const previewTitle = document.getElementById('dropboxPreviewTitle');
-  const previewClose = document.getElementById('dropboxPreviewClose');
-  let previewTrigger = null;
-
-  function cerrarVistaPrevia() {
-    if (!previewOverlay || previewOverlay.hidden) return;
-    previewOverlay.hidden = true;
-    previewFrame.src = 'about:blank';
-    document.body.classList.remove('dropbox-preview-open');
-    if (previewTrigger) previewTrigger.focus();
-  }
-
-  document.querySelectorAll('[data-dropbox-preview]').forEach(function(enlace) {
-    enlace.addEventListener('click', function(event) {
-      if (!previewOverlay || !previewFrame) return;
-      event.preventDefault();
-      previewTrigger = enlace;
-      previewTitle.textContent = enlace.dataset.previewName || 'Vista previa';
-      previewFrame.src = enlace.href;
-      previewOverlay.hidden = false;
-      document.body.classList.add('dropbox-preview-open');
-      previewClose.focus();
-    });
-  });
-
-  if (previewClose) previewClose.addEventListener('click', cerrarVistaPrevia);
-  if (previewOverlay) {
-    previewOverlay.addEventListener('click', function(event) {
-      if (event.target === previewOverlay) cerrarVistaPrevia();
-    });
-  }
-  document.addEventListener('keydown', function(event) {
-    if (event.key === 'Escape') cerrarVistaPrevia();
-  });
 })();
 </script>
 

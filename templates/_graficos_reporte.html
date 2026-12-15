@@ -1,0 +1,99 @@
+{# Gráficos de Reportes (HTML/CSS, sin librerías). Requiere `graficos` de _graficos_reporte(). #}
+{% macro tabla(titulo, items, col_etiqueta, enmascarar=False) %}
+<details class="chart-table">
+  <summary>Ver como tabla</summary>
+  <div class="table-wrap">
+    <table>
+      <caption class="sr-only">{{ titulo }}</caption>
+      <thead><tr><th>{{ col_etiqueta }}</th><th style="text-align:right;">Archivos</th></tr></thead>
+      <tbody>
+        {% for i in items %}
+        <tr>
+          <td>{{ (i.etiqueta_larga or i.etiqueta)|demo if enmascarar else (i.etiqueta_larga or i.etiqueta) }}</td>
+          <td style="text-align:right;">{{ i.valor }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</details>
+{% endmacro %}
+
+{% macro barras_horizontales(items, enmascarar=False, vacio='Sin datos para estos filtros.') %}
+{% if items %}
+<ul class="hbar-list">
+  {% for i in items %}
+  {% set etiqueta = i.etiqueta|demo if enmascarar else i.etiqueta %}
+  <li class="hbar-row" title="{{ etiqueta }}: {{ i.valor }} archivos">
+    <span class="hbar-label">{{ etiqueta }}</span>
+    <span class="hbar-track" aria-hidden="true"><span class="hbar-fill" style="width: {{ [i.porcentaje, 1.5]|max }}%;"></span></span>
+    <span class="hbar-value">{{ i.valor }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="chart-empty">{{ vacio }}</p>
+{% endif %}
+{% endmacro %}
+
+<section class="charts-grid" aria-label="Gráficos de actividad documental">
+
+  <article class="card chart-card chart-wide">
+    <div class="card-header">
+      <div>
+        <h2>Archivos por mes</h2>
+        <span class="text-sm text-muted">{{ graficos.total_mes }} archivos en los últimos {{ graficos.por_mes|length }} meses del rango filtrado</span>
+      </div>
+    </div>
+    <div class="card-body">
+      {% if graficos.total_mes %}
+      <div class="vbar-chart" role="img"
+           aria-label="Archivos por mes: {% for i in graficos.por_mes %}{{ i.etiqueta_larga }} {{ i.valor }}{{ ', ' if not loop.last }}{% endfor %}">
+        <div class="vbar-plot">
+          {% for i in graficos.por_mes %}
+          <div class="vbar-col" tabindex="0" data-tip="{{ i.etiqueta_larga }}: {{ i.valor }} archivos">
+            <div class="vbar-area">
+              {% if i.valor == graficos.max_mes %}<span class="vbar-peak">{{ i.valor }}</span>{% endif %}
+              <span class="vbar-fill" style="height: {{ ([i.porcentaje, 1 if i.valor else 0]|max) * 0.86 }}%;"></span>
+            </div>
+            <span class="vbar-label">{{ i.etiqueta }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% else %}
+      <p class="chart-empty">No hay archivos con fecha en este rango.</p>
+      {% endif %}
+      {{ tabla('Archivos por mes', graficos.por_mes, 'Mes') }}
+    </div>
+  </article>
+
+  {% if graficos.top_clientes %}
+  <article class="card chart-card">
+    <div class="card-header">
+      <div>
+        <h2>Clientes con más archivos</h2>
+        <span class="text-sm text-muted">Carpetas de Work, según los filtros</span>
+      </div>
+    </div>
+    <div class="card-body">
+      {{ barras_horizontales(graficos.top_clientes, enmascarar=True) }}
+      {{ tabla('Clientes con más archivos', graficos.top_clientes, 'Cliente', enmascarar=True) }}
+    </div>
+  </article>
+  {% endif %}
+
+  <article class="card chart-card">
+    <div class="card-header">
+      <div>
+        <h2>Tipos de archivo</h2>
+        <span class="text-sm text-muted">Según los filtros aplicados</span>
+      </div>
+    </div>
+    <div class="card-body">
+      {{ barras_horizontales(graficos.tipos) }}
+      {{ tabla('Tipos de archivo', graficos.tipos, 'Tipo') }}
+    </div>
+  </article>
+
+</section>
