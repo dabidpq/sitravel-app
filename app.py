@@ -1099,6 +1099,53 @@ def _resultados_busqueda_viajeros(q):
     return resultados
 
 
+def _buscar_fichas(conn, q):
+    """Fichas registradas que coinciden con la búsqueda (la página y sus exportaciones usan esta misma consulta)."""
+    like = f"%{q}%"
+    return [
+        dict(r) for r in conn.execute(
+            """SELECT * FROM viajeros
+               WHERE nombres LIKE ? OR apellidos LIKE ? OR telefono LIKE ? OR email LIKE ?
+                  OR (nombres || ' ' || apellidos) LIKE ?
+               ORDER BY apellidos""",
+            (like, like, like, like, like),
+        ).fetchall()
+    ]
+
+
+def _filas_exportacion_fichas(q):
+    """Filas de la exportación de Buscar: las mismas fichas de la tabla, con el modo demostración aplicado."""
+    conn = get_connection()
+    try:
+        fichas = _buscar_fichas(conn, q)
+    finally:
+        conn.close()
+    filas = []
+    for v in fichas:
+        nombre = " ".join(p for p in (v.get("nombres"), v.get("apellidos")) if p)
+        try:
+            registrado = datetime.strptime((v.get("fecha_registro") or "")[:10], "%Y-%m-%d").date()
+        except ValueError:
+            registrado = v.get("fecha_registro") or None
+        filas.append([
+            _filtro_demo_viajero(nombre, v),
+            _filtro_demo_viajero(v.get("nacionalidad") or "", v),
+            _filtro_demo_contacto(v.get("telefono") or "", v),
+            _filtro_demo_contacto(v.get("email") or "", v),
+            registrado,
+        ])
+    return filas
+
+
+ENCABEZADOS_EXPORTACION_FICHAS = [
+    "Nombre completo",
+    "Nacionalidad / origen",
+    "Teléfono",
+    "Correo",
+    "Registrado",
+]
+
+
 def _nuevo_csv_writer():
     output = io.StringIO(newline="")
     return output, csv.writer(output, delimiter=";", lineterminator="\r\n")
@@ -1111,29 +1158,12 @@ def exportar_viajeros_csv():
     if not q:
         abort(400, description="Se requiere un término de búsqueda para exportar.")
 
-    resultados = _resultados_busqueda_viajeros(q)
+    filas = _filas_exportacion_fichas(q)
     output, writer = _nuevo_csv_writer()
-    writer.writerow([
-        "Nombre completo",
-        "Nacionalidad / origen",
-        "Teléfono",
-        "Ubicación",
-        "Registrado",
-    ])
-    for viajero in resultados:
-        nombre_completo = " ".join(
-            parte for parte in (
-                viajero.get("nombres", ""),
-                viajero.get("apellidos", ""),
-            )
-            if parte
-        )
+    writer.writerow(ENCABEZADOS_EXPORTACION_FICHAS)
+    for fila in filas:
         writer.writerow([
-            nombre_completo,
-            viajero.get("nacionalidad") or "",
-            viajero.get("telefono") or "",
-            viajero.get("ruta_dropbox") or "",
-            viajero.get("fecha_registro") or "",
+            (v.isoformat() if isinstance(v, date) else (v or "")) for v in fila
         ])
 
     return send_file(
@@ -1151,7 +1181,7 @@ def exportar_viajeros_excel():
     if not q:
         abort(400, description="Se requiere un término de búsqueda para exportar.")
 
-    resultados = _resultados_busqueda_viajeros(q)
+    resultados = _filas_exportacion_fichas(q)
     libro = Workbook()
     hoja = libro.active
     hoja.title = "Viajeros"
@@ -1163,16 +1193,10 @@ def exportar_viajeros_excel():
     hoja.page_setup.fitToHeight = 0
     hoja.print_title_rows = "1:3"
 
-    encabezados = [
-        "Nombre completo",
-        "Nacionalidad / origen",
-        "Teléfono",
-        "Ubicación",
-        "Registrado",
-    ]
+    encabezados = ENCABEZADOS_EXPORTACION_FICHAS
     ultima_columna = len(encabezados)
     hoja.merge_cells(start_row=1, start_column=1, end_row=1, end_column=ultima_columna)
-    titulo = hoja.cell(row=1, column=1, value="Resultados de búsqueda — SITRAVEL")
+    titulo = hoja.cell(row=1, column=1, value="Fichas registradas — SITRAVEL")
     titulo.font = Font(name="Aptos Display", size=16, bold=True, color="FFFFFF")
     titulo.fill = PatternFill("solid", fgColor="17365D")
     titulo.alignment = Alignment(vertical="center")
@@ -1182,7 +1206,7 @@ def exportar_viajeros_excel():
     subtitulo = hoja.cell(
         row=2,
         column=1,
-        value=f"Búsqueda: {q}  |  Resultados: {len(resultados)}",
+        value=f"Búsqueda: {q}  |  Fichas encontradas: {len(resultados)}",
     )
     subtitulo.font = Font(name="Aptos", size=10, color="44546A")
     subtitulo.fill = PatternFill("solid", fgColor="D9EAF7")
@@ -1199,27 +1223,17 @@ def exportar_viajeros_excel():
     hoja.row_dimensions[4].height = 28
 
     def texto_seguro_excel(valor):
+        # En .xlsx solo un texto que empieza con "=" se guardaría como fórmula;
+        # "+503 …" o "- archivo.pdf" se muestran tal cual (sin apóstrofo visible).
+        if isinstance(valor, date):
+            return valor
         texto = str(valor or "")
-        if texto.startswith(("=", "+", "-", "@")):
-            return "'" + texto
+        if texto.startswith("="):
+            return " " + texto
         return texto
 
-    anchos_columnas = (34, 26, 20, 72, 18)
-    for fila_excel, viajero in enumerate(resultados, start=5):
-        nombre_completo = " ".join(
-            parte for parte in (
-                viajero.get("nombres", ""),
-                viajero.get("apellidos", ""),
-            )
-            if parte
-        )
-        valores = [
-            nombre_completo,
-            viajero.get("nacionalidad") or "",
-            viajero.get("telefono") or "",
-            viajero.get("ruta_dropbox") or "",
-            viajero.get("fecha_registro") or "",
-        ]
+    anchos_columnas = (34, 26, 20, 34, 14)
+    for fila_excel, valores in enumerate(resultados, start=5):
         lineas_estimadas = max(
             max(1, (len(str(valor or "")) + ancho - 1) // ancho)
             for valor, ancho in zip(valores, anchos_columnas)
@@ -1234,6 +1248,8 @@ def exportar_viajeros_excel():
                 vertical="top",
                 wrap_text=columna in {1, 2, 4},
             )
+            if isinstance(valor, date):
+                celda.number_format = "dd/mm/yyyy"
         hoja.row_dimensions[fila_excel].height = min(90, max(30, 15 * lineas_estimadas))
 
     for columna, ancho in enumerate(anchos_columnas, start=1):
@@ -1287,16 +1303,7 @@ def viajeros_buscar():
     if q:
         conn = get_connection()
         try:
-            like = f"%{q}%"
-            registrados = [
-                dict(r) for r in conn.execute(
-                    """SELECT * FROM viajeros
-                       WHERE nombres LIKE ? OR apellidos LIKE ? OR telefono LIKE ? OR email LIKE ?
-                          OR (nombres || ' ' || apellidos) LIKE ?
-                       ORDER BY apellidos""",
-                    (like, like, like, like, like),
-                ).fetchall()
-            ]
+            registrados = _buscar_fichas(conn, q)
         finally:
             conn.close()
 
@@ -2218,15 +2225,22 @@ def _exportar_excel_reporte():
         ]
 
     def texto_seguro_excel(valor):
+        # En .xlsx solo un texto que empieza con "=" se guardaría como fórmula;
+        # "+503 …" o "- archivo.pdf" se muestran tal cual (sin apóstrofo visible).
+        if isinstance(valor, date):
+            return valor
         texto = str(valor or "")
-        if texto.startswith(("=", "+", "-", "@")):
-            return "'" + texto
+        if texto.startswith("="):
+            return " " + texto
         return texto
 
     etiqueta_area = {"all": "Work y FDAs", "work": "Work", "fda": "FDAs"}[area]
-    texto_filtros = (
-        f"Área: {etiqueta_area}  |  Desde: {desde or 'inicio'}  |  Hasta: {hasta or 'hoy'}"
-    )
+    if desde or hasta:
+        texto_fechas = f"Desde: {desde or 'inicio'}  |  Hasta: {hasta or 'sin límite'}"
+    else:
+        texto_fechas = "Todas las fechas"
+    texto_filtros = f"Área: {etiqueta_area}  |  {texto_fechas}"
+    hoy_iso = date.today().isoformat()
     generado = datetime.now().strftime("%d/%m/%Y %H:%M")
 
     libro = Workbook(write_only=True)
@@ -2234,7 +2248,7 @@ def _exportar_excel_reporte():
     # ── Hoja 1: Resumen (se crea primero y se llena al final, con los conteos del recorrido) ──
     resumen = libro.create_sheet(title="Resumen")
     resumen.sheet_view.showGridLines = False
-    resumen.column_dimensions["A"].width = 46
+    resumen.column_dimensions["A"].width = 62
     resumen.column_dimensions["B"].width = 18
     resumen.row_dimensions[1].height = 30
 
@@ -2267,6 +2281,8 @@ def _exportar_excel_reporte():
     conteo_tipo = {}
     conteo_mes = {}
     conteo_cliente = {}
+    sin_fecha = 0
+    fecha_futura = 0
     for registro in _iter_filas_exportacion_reporte(
         area, desde, hasta, orden_modificacion
     ):
@@ -2278,12 +2294,19 @@ def _exportar_excel_reporte():
         if registro["report_date"]:
             mes = registro["report_date"][:7]
             conteo_mes[mes] = conteo_mes.get(mes, 0) + 1
+            if registro["report_date"] > hoy_iso:
+                fecha_futura += 1
+        else:
+            sin_fecha += 1
         if area_fila == "Work" and ruta.casefold().startswith(work_raiz):
             resto = ruta[len(work_raiz):]
             if "/" in resto:
                 carpeta = resto.split("/", 1)[0]
-                if carpeta.casefold() not in CARPETAS_WORK_NO_VIAJEROS:
-                    conteo_cliente[carpeta] = conteo_cliente.get(carpeta, 0) + 1
+                clave = carpeta.casefold()
+                if clave not in CARPETAS_WORK_NO_VIAJEROS:
+                    # Igual que el gráfico: se agrupa sin distinguir mayúsculas.
+                    actual = conteo_cliente.get(clave)
+                    conteo_cliente[clave] = (carpeta, (actual[1] if actual else 0) + 1)
         fecha_reporte = (
             datetime.strptime(registro["report_date"], "%Y-%m-%d").date()
             if registro["report_date"] else None
@@ -2312,31 +2335,45 @@ def _exportar_excel_reporte():
     ))
     resumen.append([])
 
-    def seccion(titulo, filas):
+    def seccion(titulo, encabezado, filas, total_final=False):
         resumen.append([celda(resumen, titulo, fuente_seccion)])
         resumen.append([
-            celda(resumen, "Concepto", fuente_enc, relleno_enc),
+            celda(resumen, encabezado, fuente_enc, relleno_enc),
             celda(resumen, "Archivos", fuente_enc, relleno_enc),
         ])
-        for etiqueta, valor in filas:
-            resumen.append([celda(resumen, etiqueta), celda(resumen, valor, formato="#,##0")])
+        for i, (etiqueta, valor) in enumerate(filas):
+            fuente = fuente_negrita if total_final and i == len(filas) - 1 else None
+            resumen.append([
+                celda(resumen, etiqueta, fuente),
+                celda(resumen, valor, fuente, formato="#,##0"),
+            ])
         resumen.append([])
 
-    seccion("Totales con los filtros aplicados", [
+    seccion("Totales con los filtros aplicados", "Área", [
         ("Archivos en Work", conteo_area["Work"]),
         ("Archivos en FDAs", conteo_area["FDAs"]),
         ("Total", total),
-    ])
-    seccion("Tipos de archivo", sorted(conteo_tipo.items(), key=lambda x: -x[1]))
-    meses_ordenados = sorted(conteo_mes.items())[-12:]
-    seccion("Archivos por mes (últimos 12 con datos)", [
-        (f"{_MESES_CORTOS[int(m[5:7]) - 1]} {m[:4]}", v) for m, v in meses_ordenados
-    ])
+    ], total_final=True)
+    seccion("Tipos de archivo", "Tipo", sorted(conteo_tipo.items(), key=lambda x: -x[1]))
+    meses_ventana = _meses_ventana_reporte(desde, hasta)
+    filas_meses = [
+        (f"{_MESES_CORTOS[m - 1]} {a}", conteo_mes.get(f"{a:04d}-{m:02d}", 0))
+        for a, m in meses_ventana
+    ]
+    filas_meses.append(("Total del periodo", sum(v for _, v in filas_meses)))
+    seccion(
+        f"Archivos por mes (últimos {len(meses_ventana)} meses, igual que el gráfico)",
+        "Mes", filas_meses, total_final=True,
+    )
     if conteo_cliente:
-        seccion("Clientes con más archivos (carpetas de Work)", [
+        seccion("Clientes con más archivos (carpetas de Work)", "Cliente", [
             (enmascarar_demo(nombre), v)
-            for nombre, v in sorted(conteo_cliente.items(), key=lambda x: -x[1])[:8]
+            for nombre, v in sorted(conteo_cliente.values(), key=lambda x: -x[1])[:8]
         ])
+    seccion("Revisión de fechas", "Situación", [
+        ("Sin fecha reconocible en el nombre del archivo (columna D vacía)", sin_fecha),
+        ("Con fecha posterior a hoy en el nombre (revisar)", fecha_futura),
+    ])
 
     archivo_temporal = tempfile.NamedTemporaryFile(
         mode="w+b",
@@ -2553,8 +2590,9 @@ def _tipo_reporte(nombre):
     n = (nombre or "").lower()
     if n.endswith(".pdf"):
         return "PDF"
-    if n.endswith((".xls", ".xlsx", ".xlsm", ".csv")):
-        return "Excel / CSV"
+    # .123 / .wk* son hojas de cálculo de Lotus 1-2-3 (archivos antiguos de la agencia).
+    if n.endswith((".xls", ".xlsx", ".xlsm", ".xlsb", ".csv", ".ods", ".123", ".wk1", ".wk3", ".wk4")):
+        return "Hojas de cálculo"
     if n.endswith((".doc", ".docx")):
         return "Word"
     if n.endswith((".jpg", ".jpeg", ".png", ".heic", ".gif", ".webp")):
@@ -2580,6 +2618,26 @@ def _con_porcentajes(items):
     return items
 
 
+def _meses_ventana_reporte(desde, hasta):
+    """Los (año, mes) que muestra el gráfico mensual: hasta 12, terminando en 'hasta' o en hoy.
+
+    El Excel usa la misma ventana para que sus cifras coincidan con la página.
+    """
+    fin = date.fromisoformat(hasta) if hasta else date.today()
+    inicio_rango = date.fromisoformat(desde) if desde else None
+    meses = []
+    anio, mes = fin.year, fin.month
+    for _ in range(12):
+        meses.append((anio, mes))
+        if inicio_rango and (anio, mes) <= (inicio_rango.year, inicio_rango.month):
+            break
+        mes -= 1
+        if mes == 0:
+            anio, mes = anio - 1, 12
+    meses.reverse()
+    return meses
+
+
 def _graficos_reporte(conn, where_sql, params, area, desde, hasta):
     """Datos de los gráficos de Reportes, calculados solo con el índice local.
 
@@ -2587,18 +2645,7 @@ def _graficos_reporte(conn, where_sql, params, area, desde, hasta):
     """
     try:
         # 1. Archivos por mes (últimos 12 meses del rango filtrado)
-        fin = date.fromisoformat(hasta) if hasta else date.today()
-        inicio_rango = date.fromisoformat(desde) if desde else None
-        meses = []
-        anio, mes = fin.year, fin.month
-        for _ in range(12):
-            meses.append((anio, mes))
-            if inicio_rango and (anio, mes) <= (inicio_rango.year, inicio_rango.month):
-                break
-            mes -= 1
-            if mes == 0:
-                anio, mes = anio - 1, 12
-        meses.reverse()
+        meses = _meses_ventana_reporte(desde, hasta)
         # Una sola pasada por los archivos filtrados para los tres gráficos.
         work_clean, _ = _rutas_permitidas_dropbox()
         work_raiz = work_clean + "/"
