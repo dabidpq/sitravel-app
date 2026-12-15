@@ -66,18 +66,20 @@ document.addEventListener('DOMContentLoaded', function() {
     const dismissCookieNotice = document.getElementById('dismissCookieNotice');
     let noticeDismissed = false;
     try {
-      noticeDismissed = sessionStorage.getItem('sitravel-cookie-notice-dismissed') === 'true';
+      noticeDismissed = localStorage.getItem('sitravel-cookie-notice-dismissed') === 'true';
     } catch (error) {
       console.warn('No se pudo leer la preferencia del aviso de cookies.', error);
     }
 
     if (noticeDismissed) cookieNotice.hidden = true;
+    document.body.classList.toggle('cookie-notice-visible', !cookieNotice.hidden);
 
     if (dismissCookieNotice) {
       dismissCookieNotice.addEventListener('click', function() {
         cookieNotice.hidden = true;
+        document.body.classList.remove('cookie-notice-visible');
         try {
-          sessionStorage.setItem('sitravel-cookie-notice-dismissed', 'true');
+          localStorage.setItem('sitravel-cookie-notice-dismissed', 'true');
         } catch (error) {
           console.warn('No se pudo guardar la preferencia del aviso de cookies.', error);
         }
@@ -87,6 +89,7 @@ document.addEventListener('DOMContentLoaded', function() {
     document.querySelectorAll('[data-cookie-open]').forEach(function(button) {
       button.addEventListener('click', function() {
         cookieNotice.hidden = false;
+        document.body.classList.add('cookie-notice-visible');
         const details = document.getElementById('cookieNoticeDetails');
         if (details) details.open = true;
       });

@@ -1,4 +1,5 @@
 import os
+from datetime import timedelta
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -29,3 +30,11 @@ class Config:
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     SESSION_COOKIE_SECURE = (os.getenv("SESSION_COOKIE_SECURE", "0") or "0").strip() == "1"
+    # La sesión expira tras este número de horas sin actividad (se renueva en cada petición).
+    try:
+        SESSION_HORAS = max(1, int((os.getenv("SESSION_HORAS", "8") or "8").strip()))
+    except ValueError:
+        SESSION_HORAS = 8
+    PERMANENT_SESSION_LIFETIME = timedelta(hours=SESSION_HORAS)
+    # Modo demostración: enmascara nombres de clientes reales en pantalla.
+    DEMO_MODE = (os.getenv("SITRAVEL_DEMO_MODE", "0") or "0").strip() == "1"

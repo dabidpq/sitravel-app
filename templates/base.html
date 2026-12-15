@@ -145,6 +145,9 @@
         </div>
       </div>
       <div class="topbar-right">
+        {% if demo_mode %}
+        <span class="demo-pill" title="Los nombres de clientes reales se muestran enmascarados">Modo demostración</span>
+        {% endif %}
         {% block topbar_actions %}{% endblock %}
       </div>
     </header>

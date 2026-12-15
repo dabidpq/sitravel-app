@@ -2808,3 +2808,69 @@ mark {
 .mt-8        { margin-top: 8px; }
 .mb-16       { margin-bottom: 16px; }
 .w-full      { width: 100%; }
+
+/* ── Mejoras de búsqueda, modo demostración y aviso de cookies (defensa PES) ── */
+.search-summary {
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.search-summary strong { color: var(--text); }
+.search-file-name { font-weight: 500; word-break: break-word; }
+.search-file-type { margin-top: 4px; font-size: 10px; }
+.search-file-folder {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+  word-break: break-word;
+}
+.search-file-actions { white-space: nowrap; }
+.search-file-actions .btn + .btn { margin-left: 6px; }
+mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: #fde68a;
+  color: inherit;
+}
+.demo-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid #f59e0b;
+  border-radius: 999px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Aviso de cookies más compacto */
+.cookie-notice {
+  width: min(440px, calc(100vw - 40px));
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.cookie-notice-icon { flex-basis: 28px; width: 28px; height: 28px; }
+.cookie-notice-icon svg { width: 15px; height: 15px; }
+.cookie-notice-content > p { margin-top: 0; }
+
+@media (max-width: 768px) {
+  /* En el celular: barra delgada inferior que no tapa el contenido */
+  .cookie-notice {
+    right: 8px;
+    left: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .cookie-notice-icon,
+  .cookie-notice-content details { display: none; }
+  .cookie-notice > .btn { align-self: center; min-height: 36px; }
+  body.cookie-notice-visible .content-area { padding-bottom: 96px; }
+  .search-file-actions { white-space: normal; }
+  .search-file-actions .btn { margin: 2px 0; }
+  .demo-pill { font-size: 10px; padding: 3px 8px; }
+}

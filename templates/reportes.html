@@ -226,9 +226,9 @@
       <tbody>
         {% for doc in recientes_archivos %}
         <tr>
-          <td class="report-file-name" title="{{ doc.name }}">{{ doc.name }}</td>
+          <td class="report-file-name" title="{{ doc.name|demo }}">{{ doc.name|demo }}</td>
           <td>{{ doc.area }}</td>
-          <td><span class="ruta-text report-path" title="{{ doc.path_display }}">{{ doc.path_display }}</span></td>
+          <td><span class="ruta-text report-path" title="{{ doc.path_display|demo }}">{{ doc.path_display|demo }}</span></td>
           <td class="text-muted text-sm" title="{{ doc.fecha_fuente }}">
             {{ doc.report_date or ('Fecha no identificada' if doc.fecha_fuente == 'Fecha en el nombre del archivo' else '—') }}
           </td>

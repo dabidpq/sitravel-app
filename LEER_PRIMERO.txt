@@ -169,3 +169,16 @@ IMPORTANTE — DROPBOX
   files.content.write.
 - Comprueba que las carpetas se llamen exactamente work y FDAs (incluye mayúsculas).
 - Si Dropbox muestra un error en la pestaña, ahora se verá el detalle para identificar si la ruta no existe o faltan permisos.
+
+=== MODO DEMOSTRACIÓN (DEFENSA) ===
+
+1. En .env local: SITRAVEL_DEMO_MODE=1. En la barra superior aparece "Modo demostración"
+   y los nombres de clientes reales (Dropbox y viajeros reales) se muestran enmascarados.
+2. Cargar viajeros ficticios (solo local):  python seed_demo.py
+   Quitarlos después:                       python seed_demo.py --borrar
+   Los registros ficticios llevan [DEMO] en observaciones y se muestran completos.
+3. Nota: las exportaciones a Excel/CSV y las descargas no se enmascaran.
+
+=== SESIÓN ===
+
+La sesión expira tras SESSION_HORAS horas sin actividad (por defecto 8) y al cerrar sesión.

@@ -12,6 +12,7 @@ from flask import (
 )
 from functools import lru_cache, wraps
 from flask_wtf.csrf import CSRFProtect
+from markupsafe import Markup, escape
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.table import Table, TableStyleInfo
@@ -36,7 +37,6 @@ from database import (
     finish_dropbox_sync_history,
     toggle_dropbox_favorite,
     save_dropbox_sync_state,
-    eliminar_rutas_dropbox_cache,
 )
 from dropbox_service import dropbox_service, DropboxSyncService, _limpiar_nombre_dropbox
 from datetime import date, datetime
@@ -61,6 +61,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE=Config.SESSION_COOKIE_SAMESITE,
     SESSION_COOKIE_SECURE=Config.SESSION_COOKIE_SECURE,
     MAX_CONTENT_LENGTH=DROPBOX_UPLOAD_MAX_BYTES,
+    PERMANENT_SESSION_LIFETIME=Config.PERMANENT_SESSION_LIFETIME,
 )
 CSRFProtect(app)
 
@@ -154,6 +155,116 @@ def login_required(f):
             return redirect(url_for("login"))
         return f(*args, **kwargs)
     return decorated_function
+
+
+# ── PRESENTACIÓN: MODO DEMOSTRACIÓN, RESALTADO Y TIPOS DE ARCHIVO ───────────────
+DEMO_MODE = Config.DEMO_MODE
+DEMO_ETIQUETA = "[DEMO]"
+
+# Palabras que se dejan visibles al enmascarar (no identifican a una persona).
+_DEMO_PALABRAS_VISIBLES = {
+    "work", "fda", "fdas", "agencia", "viajes", "sitravel", "cliente", "clientes",
+    "pago", "pagos", "banco", "al", "de", "del", "la", "las", "los", "el", "en", "y",
+    "con", "para", "por", "años", "anos", "pasados", "pasado", "prior", "notice",
+    "notices", "factura", "facturas", "iva", "recibo", "carpeta", "documentos",
+    "documento", "lista", "listas", "productos", "codigos", "códigos", "copia",
+    "pasaporte", "visa", "boleto", "reserva", "itinerario", "nuevo", "nueva",
+    "activos", "inactivos", "borrador", "borradores", "usados", "cuentas",
+    "declaracion", "declaración", "agricola", "agrícola", "general",
+    "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "sept", "oct",
+    "nov", "dic", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+    "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+    "pdf", "xlsx", "xls", "xlsm", "csv", "docx", "doc", "txt", "jpg", "jpeg",
+    "png", "gif", "webp", "zip", "msg", "eml",
+}
+_RE_PALABRA = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+_TIPOS_ARCHIVO = {
+    ".pdf": "PDF",
+    ".xlsx": "Excel", ".xls": "Excel", ".xlsm": "Excel", ".csv": "CSV",
+    ".docx": "Word", ".doc": "Word",
+    ".jpg": "Imagen", ".jpeg": "Imagen", ".png": "Imagen", ".gif": "Imagen",
+    ".webp": "Imagen", ".bmp": "Imagen", ".heic": "Imagen",
+    ".txt": "Texto", ".zip": "ZIP", ".msg": "Correo", ".eml": "Correo",
+}
+
+
+def enmascarar_demo(texto):
+    """En modo demostración oculta nombres propios: 'Ana Pérez.pdf' -> 'A••• P•••.pdf'."""
+    if not DEMO_MODE or not texto:
+        return texto
+
+    def _reemplazo(m):
+        palabra = m.group(0)
+        if len(palabra) <= 2 or palabra.casefold() in _DEMO_PALABRAS_VISIBLES:
+            return palabra
+        return palabra[0] + "•••"
+
+    return _RE_PALABRA.sub(_reemplazo, str(texto))
+
+
+def _es_registro_demo(viajero):
+    try:
+        observaciones = viajero["observaciones"]
+    except (KeyError, IndexError, TypeError):
+        observaciones = getattr(viajero, "observaciones", "")
+    return DEMO_ETIQUETA in (observaciones or "")
+
+
+@app.template_filter("demo")
+def _filtro_demo(texto):
+    return enmascarar_demo(texto)
+
+
+@app.template_filter("demo_viajero")
+def _filtro_demo_viajero(texto, viajero):
+    """Enmascara datos de un viajero real; los registros ficticios [DEMO] se muestran."""
+    if not DEMO_MODE or _es_registro_demo(viajero):
+        return texto
+    return enmascarar_demo(texto)
+
+
+@app.template_filter("demo_contacto")
+def _filtro_demo_contacto(valor, viajero):
+    """Oculta teléfono o correo de un viajero real en modo demostración."""
+    if not DEMO_MODE or _es_registro_demo(viajero) or not valor or valor == "—":
+        return valor
+    return "••••••"
+
+
+@app.template_filter("resaltar")
+def _filtro_resaltar(texto, termino):
+    """Resalta (con <mark>) las coincidencias del término buscado, escapando el resto."""
+    texto = "" if texto is None else str(texto)
+    termino = (termino or "").strip()
+    if not termino or not texto:
+        return escape(texto)
+    partes = re.split(f"({re.escape(termino)})", texto, flags=re.IGNORECASE)
+    salida = Markup("")
+    for i, parte in enumerate(partes):
+        salida += Markup("<mark>{}</mark>").format(parte) if i % 2 else escape(parte)
+    return salida
+
+
+def tipo_archivo(nombre):
+    extension = os.path.splitext(nombre or "")[1].casefold()
+    if not extension:
+        return "Archivo"
+    return _TIPOS_ARCHIVO.get(extension, extension.lstrip(".").upper())
+
+
+def area_y_carpeta(ruta):
+    """Devuelve ('Work' | 'FDAs', nombre de la carpeta que contiene el archivo)."""
+    partes = [p for p in (ruta or "").split("/") if p]
+    work_clean, fda_clean = _rutas_permitidas_dropbox()
+    area = "FDAs" if (ruta or "").casefold().startswith(fda_clean + "/") else "Work"
+    carpeta = partes[-2] if len(partes) >= 3 else ""
+    return area, carpeta
+
+
+@app.context_processor
+def _contexto_demo():
+    return {"demo_mode": DEMO_MODE}
 
 
 def _rutas_permitidas_dropbox():
@@ -400,6 +511,8 @@ def login():
         ).fetchone()
         conn.close()
         if usuario and check_password_hash(usuario["contrasena_hash"], contrasena):
+            session.clear()
+            session.permanent = True
             session["usuario_id"] = usuario["id"]
             session["usuario_nombre"] = usuario["nombre"]
             return redirect(url_for("dashboard"))
@@ -955,11 +1068,12 @@ def viajeros_buscar():
     q = request.args.get("q", "").strip()
     resultados = _resultados_busqueda_viajeros(q)
     archivos_formateados = []
-    work_clean, fda_clean = _rutas_permitidas_dropbox()
-    like_work = f"{work_clean}/%"
+    recientes_viajeros = []
+    recientes_archivos = []
+    limite_archivos = 80
 
     if q:
-        filas_dbx = query_dropbox_local(termino=q, limite=80)
+        filas_dbx = query_dropbox_local(termino=q, limite=limite_archivos)
         for fila in filas_dbx:
             if fila.get("is_folder"):
                 continue
@@ -969,75 +1083,59 @@ def viajeros_buscar():
                 continue
             if nombre.startswith(".") or nombre.startswith(".tmp"):
                 continue
-
+            area, carpeta = area_y_carpeta(ruta)
             archivos_formateados.append({
                 "nombre": nombre,
                 "ruta": ruta,
                 "modificado": fila.get("server_modified", ""),
                 "tamanio": fila.get("size", 0),
-                "tipo": "Archivo",
+                "tipo": tipo_archivo(nombre),
+                "area": area,
+                "carpeta": carpeta,
             })
     else:
+        # Pantalla vacía: últimos viajeros registrados y últimos archivos modificados.
+        work_clean, fda_clean = _rutas_permitidas_dropbox()
         conn = get_connection()
-        filas_iniciales = conn.execute(
-            """SELECT name, path_display, server_modified
-               FROM dropbox_cache
-               WHERE is_folder = 1
-                 AND name NOT LIKE '.tmp%'
-                 AND name NOT LIKE '.%'
-                 AND lower(path_display) LIKE ?
-                 AND lower(path_display) NOT LIKE '%/borradores/%'
-                 AND lower(path_display) NOT LIKE '%/inactivos/%'
-                 AND lower(path_display) NOT LIKE '%/usados/%'
-                 AND lower(path_display) NOT LIKE '%/pasados/%'
-                 AND lower(path_display) NOT LIKE '%/años pasados/%'
-                 AND lower(path_display) NOT LIKE '%/anos pasados/%'
-                 AND lower(path_display) NOT LIKE '%/cuentas/%'
-                 AND lower(path_display) NOT LIKE '%/declaracion%'
-                 AND lower(name) NOT LIKE '%borrador%'
-                 AND lower(name) NOT LIKE '%iva%'
-                 AND lower(name) NOT LIKE '%facturas%'
-                 AND name NOT GLOB '[0-9]*'
-                 AND upper(name) NOT LIKE 'ENE %'
-                 AND upper(name) NOT LIKE 'FEB %'
-                 AND upper(name) NOT LIKE 'MAR %'
-                 AND upper(name) NOT LIKE 'ABR %'
-                 AND upper(name) NOT LIKE 'ABRIL %'
-                 AND upper(name) NOT LIKE 'MAY %'
-                 AND upper(name) NOT LIKE 'JUN %'
-                 AND upper(name) NOT LIKE 'JUL %'
-                 AND upper(name) NOT LIKE 'AGO %'
-                 AND upper(name) NOT LIKE 'SEP %'
-                 AND upper(name) NOT LIKE 'OCT %'
-                 AND upper(name) NOT LIKE 'NOV %'
-                 AND upper(name) NOT LIKE 'DIC %'
-               ORDER BY name ASC
-               LIMIT 25""",
-            (like_work,),
-        ).fetchall()
-        conn.close()
-
-        for c in filas_iniciales:
-            nombre = c["name"]
-            ruta = c["path_display"]
-            fecha_raw = (c["server_modified"] or "")[:10]
-            fecha_limpia = "—" if (not fecha_raw or fecha_raw == "1970-01-01") else fecha_raw
-            resultados.append({
-                "id": f"dbx:{ruta}",
-                "nombres": nombre,
-                "apellidos": "(Carpeta cliente)",
-                "nacionalidad": "Dropbox / work",
-                "telefono": "—",
-                "email": None,
-                "fecha_registro": fecha_limpia,
-                "es_carpeta_dropbox": True,
-                "ruta_dropbox": ruta,
+        try:
+            recientes_viajeros = [
+                dict(r) for r in conn.execute(
+                    "SELECT * FROM viajeros ORDER BY id DESC LIMIT 8"
+                ).fetchall()
+            ]
+            filas_archivos = conn.execute(
+                """SELECT name, path_display, server_modified
+                   FROM dropbox_cache
+                   WHERE is_folder = 0
+                     AND name NOT LIKE '.tmp%'
+                     AND name NOT LIKE '.%'
+                     AND (lower(path_display) LIKE ? OR lower(path_display) LIKE ?)
+                   ORDER BY server_modified DESC
+                   LIMIT 10""",
+                (f"{work_clean}/%", f"{fda_clean}/%"),
+            ).fetchall()
+        finally:
+            conn.close()
+        for fila in filas_archivos:
+            ruta = fila["path_display"]
+            area, carpeta = area_y_carpeta(ruta)
+            recientes_archivos.append({
+                "nombre": fila["name"],
+                "ruta": ruta,
+                "modificado": fila["server_modified"] or "",
+                "tipo": tipo_archivo(fila["name"]),
+                "area": area,
+                "carpeta": carpeta,
             })
+
+    total_registrados = sum(1 for r in resultados if not r.get("es_carpeta_dropbox"))
+    total_carpetas = len(resultados) - total_registrados
 
     resultados_dropbox = {
         "ok": True,
         "archivos": archivos_formateados,
         "mensaje": None,
+        "limitado": len(archivos_formateados) >= limite_archivos,
     }
 
     if request.headers.get("Accept") == "application/json" or request.args.get("format") == "json":
@@ -1051,6 +1149,10 @@ def viajeros_buscar():
         "buscar.html",
         resultados=resultados,
         resultados_dropbox=resultados_dropbox,
+        total_registrados=total_registrados,
+        total_carpetas=total_carpetas,
+        recientes_viajeros=recientes_viajeros,
+        recientes_archivos=recientes_archivos,
         query=q,
         dropbox_ok=dropbox_service.disponible,
     )
@@ -1126,40 +1228,15 @@ def viajero_editar(vid):
 @app.route("/viajero/<int:vid>/eliminar", methods=["POST"])
 @login_required
 def viajero_eliminar(vid):
+    # Elimina solo el registro del sistema. Los archivos y carpetas de Dropbox
+    # no se tocan: la carpeta del cliente puede contener histórico previo al
+    # sistema y nunca debe borrarse desde la aplicación.
     conn = get_connection()
-    documentos = conn.execute(
-        "SELECT ruta_dropbox FROM documentos WHERE viajero_id = ?",
-        (vid,),
-    ).fetchall()
-    viajero = conn.execute(
-        "SELECT nombres, apellidos FROM viajeros WHERE id = ?",
-        (vid,),
-    ).fetchone()
-    rutas_eliminar = [
-        row["ruta_dropbox"] for row in documentos if row["ruta_dropbox"]
-    ]
     conn.execute("DELETE FROM documentos WHERE viajero_id = ?", (vid,))
     conn.execute("DELETE FROM viajeros WHERE id = ?", (vid,))
     conn.commit()
     conn.close()
-
-    if viajero:
-        nombre_carpeta = _limpiar_nombre_dropbox(
-            f"{viajero['nombres']} {viajero['apellidos']}".upper()
-        )
-        ruta_carpeta = f"{dropbox_service.folder_work.rstrip('/')}/{nombre_carpeta}"
-        rutas_eliminar.append(ruta_carpeta)
-
-    for ruta in rutas_eliminar:
-        try:
-            dropbox_service.eliminar_ruta(ruta)
-        except Exception as exc:
-            app.logger.warning(
-                "No se pudo eliminar %s de Dropbox: %s",
-                ruta,
-                exc,
-            )
-    eliminar_rutas_dropbox_cache(rutas_eliminar)
+    flash("Registro eliminado del sistema. Los archivos en Dropbox se conservaron.", "success")
     return redirect(url_for("viajeros_buscar"))
 
 

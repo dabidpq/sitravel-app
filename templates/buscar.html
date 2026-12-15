@@ -3,7 +3,38 @@
 {% block page_title %}Buscar viajeros{% endblock %}
 {% block page_sub %}Nombre, apellido, teléfono o correo{% endblock %}
 
+{% macro fila_archivo(f, termino) %}
+<tr>
+  <td>
+    <div class="search-file-name">{{ f.nombre|demo|resaltar(termino) }}</div>
+    <span class="badge badge-gray search-file-type">{{ f.tipo }}</span>
+  </td>
+  <td>
+    <span class="badge {{ 'badge-green' if f.area == 'FDAs' else 'badge-blue' }}">{{ f.area }}</span>
+    <div class="search-file-folder" title="{{ f.ruta|demo }}">{{ (f.carpeta or '—')|demo|resaltar(termino) }}</div>
+  </td>
+  <td class="text-sm text-muted">{{ f.modificado[:10] if f.modificado else '—' }}</td>
+  <td class="search-file-actions">
+    {% if f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
+      <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
+         href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
+    {% endif %}
+    <a class="btn btn-primary btn-sm" href="{{ url_for('dropbox_descargar', ruta=f.ruta) }}">Descargar</a>
+  </td>
+</tr>
+{% endmacro %}
+
 {% block content %}
+
+{% with mensajes = get_flashed_messages(with_categories=true) %}
+  {% if mensajes %}
+  <div role="status" style="margin-bottom:16px;">
+    {% for categoria, mensaje in mensajes %}
+      <div class="alert {{ 'alert-success' if categoria == 'success' else 'alert-error' if categoria == 'error' else 'alert-info' }}">{{ mensaje }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endwith %}
 
 <!-- Barra de búsqueda -->
 <div class="card" style="margin-bottom:20px;">
@@ -27,39 +58,88 @@
       {% endif %}
     </div>
   </form>
+  {% if query %}
+  <p class="search-summary" role="status">
+    Resultados para "<strong>{{ query }}</strong>":
+    <strong>{{ total_registrados }}</strong> {{ 'viajero' if total_registrados == 1 else 'viajeros' }}
+    · <strong>{{ total_carpetas }}</strong> {{ 'carpeta' if total_carpetas == 1 else 'carpetas' }}
+    · <strong>{{ resultados_dropbox.archivos|length }}</strong> {{ 'archivo' if resultados_dropbox.archivos|length == 1 else 'archivos' }}
+  </p>
+  {% else %}
+  <p class="search-summary">Escribe al menos 2 letras: se buscan a la vez los viajeros registrados y los archivos de Dropbox (carpetas Work y FDAs).</p>
+  {% endif %}
 </div>
 
 {% if not query %}
-<section class="search-guide card" aria-labelledby="searchGuideTitle">
-  <div class="search-guide-visual" aria-hidden="true">
-    <div class="search-guide-orbit"></div>
-    <div class="search-guide-icon">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="10.8" cy="10.8" r="6.8"/>
-        <path d="m16 16 4.5 4.5"/>
-        <path d="M8 10.8h5.6"/>
-      </svg>
-    </div>
+<!-- Pantalla inicial: actividad reciente -->
+<div class="card" style="margin-bottom:20px;">
+  <div class="card-header">
+    <h2>Viajeros recientes
+      <span class="badge badge-blue" style="margin-left:6px;">{{ recientes_viajeros|length }}</span>
+    </h2>
+    <a href="{{ url_for('viajero_nuevo') }}" class="btn btn-secondary btn-sm">Registrar viajero</a>
   </div>
-  <div class="search-guide-content">
-    <span class="search-guide-eyebrow">DIRECTORIO DE VIAJEROS</span>
-    <h2 id="searchGuideTitle">Consulta de viajeros</h2>
-    <p>Busca por nombre, apellido, teléfono o correo. También puedes escribir solo una parte del dato.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Nombre completo</th><th>Nacionalidad</th><th>Teléfono</th><th>Registrado</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for v in recientes_viajeros %}
+        <tr>
+          <td style="font-weight:500;">{{ v.nombres|demo_viajero(v) }} {{ v.apellidos|demo_viajero(v) }}</td>
+          <td>{{ v.nacionalidad or '—' }}</td>
+          <td>{{ (v.telefono or '—')|demo_contacto(v) }}</td>
+          <td class="text-sm text-muted">{{ v.fecha_registro }}</td>
+          <td style="text-align:right;">
+            <a href="{{ url_for('viajero_detalle', vid=v.id) }}" class="btn btn-secondary btn-sm">Ver ficha</a>
+          </td>
+        </tr>
+        {% else %}
+        <tr class="empty-row">
+          <td colspan="5">Todavía no hay viajeros registrados en el sistema.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
-</section>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <h2>Archivos modificados recientemente
+      <span class="badge badge-blue" style="margin-left:6px;">{{ recientes_archivos|length }}</span>
+    </h2>
+    <span class="text-sm text-light">Carpetas Work y FDAs</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Archivo</th><th>Área / carpeta</th><th>Modificado</th><th>Acciones</th></tr>
+      </thead>
+      <tbody>
+        {% for f in recientes_archivos %}
+          {{ fila_archivo(f, '') }}
+        {% else %}
+        <tr class="empty-row">
+          <td colspan="4">El índice de Dropbox está vacío. Sincroniza desde la sección Dropbox para ver los archivos recientes.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 {% endif %}
 
-<!-- Resultados de viajeros (base de datos local) -->
 {% if query %}
+<!-- Resultados: viajeros registrados y carpetas de clientes -->
 <div class="card" style="margin-bottom:20px;">
   <div class="card-header">
     <h2>
-      Viajeros
-      {% if resultados %}
-        <span class="badge badge-blue" style="margin-left:6px;">{{ resultados|length }}</span>
-      {% endif %}
+      Viajeros y carpetas
+      <span class="badge badge-blue" style="margin-left:6px;">{{ resultados|length }}</span>
     </h2>
-    {% if resultados %}
+    {% if total_registrados %}
     <a href="{{ url_for('exportar_viajeros_excel', q=query) }}" class="btn btn-primary btn-sm">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
@@ -74,9 +154,8 @@
       <thead>
         <tr>
           <th>Nombre completo</th>
-          <th>Nacionalidad</th>
+          <th>Origen</th>
           <th>Teléfono</th>
-          <th>Ubicación</th>
           <th>Registrado</th>
           <th></th>
         </tr>
@@ -84,28 +163,27 @@
       <tbody>
         {% for v in resultados %}
         <tr>
-          <td style="font-weight:500;">{{ v.nombres }} {{ v.apellidos }}</td>
-          <td>{{ v.nacionalidad or '—' }}</td>
-          <td>{{ v.telefono or '—' }}</td>
-          <td class="text-muted">
-            {% if v.es_carpeta_dropbox %}
-              <span class="ruta-text">{{ v.ruta_dropbox }}</span>
-            {% else %}
-              —
-            {% endif %}
-          </td>
+          {% if v.es_carpeta_dropbox %}
+          <td style="font-weight:500;" title="{{ v.ruta_dropbox|demo }}">{{ v.nombres|demo|resaltar(query) }}</td>
+          <td><span class="badge badge-gray">{{ v.nacionalidad }}</span></td>
+          <td>—</td>
           <td class="text-sm text-muted">{{ v.fecha_registro }}</td>
           <td style="text-align:right;">
-            {% if v.es_carpeta_dropbox %}
-              <a href="{{ url_for('dropbox_ver', q=v.nombres) }}" class="btn btn-secondary btn-sm">Ver en Dropbox</a>
-            {% else %}
-              <a href="{{ url_for('viajero_detalle', vid=v.id) }}" class="btn btn-secondary btn-sm">Ver ficha</a>
-            {% endif %}
+            <a href="{{ url_for('dropbox_ver', q=v.nombres) }}" class="btn btn-secondary btn-sm">Ver en Dropbox</a>
           </td>
+          {% else %}
+          <td style="font-weight:500;">{{ (v.nombres ~ ' ' ~ v.apellidos)|demo_viajero(v)|resaltar(query) }}</td>
+          <td><span class="badge badge-blue">Registrado</span></td>
+          <td>{{ (v.telefono or '—')|demo_contacto(v)|resaltar(query) }}</td>
+          <td class="text-sm text-muted">{{ v.fecha_registro }}</td>
+          <td style="text-align:right;">
+            <a href="{{ url_for('viajero_detalle', vid=v.id) }}" class="btn btn-secondary btn-sm">Ver ficha</a>
+          </td>
+          {% endif %}
         </tr>
         {% else %}
         <tr class="empty-row">
-          <td colspan="6">No se encontraron viajeros para "<strong>{{ query }}</strong>".</td>
+          <td colspan="5">Ningún viajero registrado ni carpeta de cliente coincide con "<strong>{{ query }}</strong>". Prueba con otra parte del nombre, el teléfono o el correo.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -118,19 +196,16 @@
   <div class="card-header">
     <h2>
       Archivos en Dropbox
-      {% if resultados_dropbox and resultados_dropbox.ok and resultados_dropbox.archivos %}
-        <span class="badge badge-blue" style="margin-left:6px;">{{ resultados_dropbox.archivos|length }}</span>
-      {% endif %}
+      <span class="badge badge-blue" style="margin-left:6px;">{{ resultados_dropbox.archivos|length }}</span>
     </h2>
-    <span class="text-sm text-light">Carpetas Work y FDAs</span>
+    <span class="text-sm text-light">
+      {% if resultados_dropbox.limitado %}Se muestran los primeros {{ resultados_dropbox.archivos|length }}; afina la búsqueda para ver menos.{% else %}Carpetas Work y FDAs{% endif %}
+    </span>
   </div>
 
   {% if not resultados_dropbox.ok %}
     <div style="padding:16px 20px;">
       <div class="alert alert-error">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
-        </svg>
         No se pudo buscar en Dropbox: {{ resultados_dropbox.mensaje }}
       </div>
     </div>
@@ -140,39 +215,17 @@
       <thead>
         <tr>
           <th>Archivo</th>
-          <th>Ruta</th>
+          <th>Área / carpeta</th>
           <th>Modificado</th>
-          <th>Vista previa</th>
-          <th>Acción</th>
+          <th>Acciones</th>
         </tr>
       </thead>
       <tbody>
         {% for f in resultados_dropbox.archivos %}
-        <tr>
-          <td style="font-weight:500;">{{ f.nombre }}</td>
-          <td><span class="ruta-text">{{ f.ruta }}</span></td>
-          <td class="text-sm text-muted">{{ f.modificado[:10] if f.modificado else '—' }}</td>
-          <td>
-            {% if f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
-              <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
-                 href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
-            {% else %}
-              <span class="text-light text-sm">No disponible</span>
-            {% endif %}
-          </td>
-          <td>
-            <a class="btn btn-primary btn-sm" href="{{ url_for('dropbox_descargar', ruta=f.ruta) }}">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
-                <polyline points="7,10 12,15 17,10"/><line x1="12" y1="15" x2="12" y2="3"/>
-              </svg>
-              Descargar
-            </a>
-          </td>
-        </tr>
+          {{ fila_archivo(f, query) }}
         {% else %}
         <tr class="empty-row">
-          <td colspan="5">No se encontraron archivos en Dropbox para "<strong>{{ query }}</strong>".</td>
+          <td colspan="4">Ningún archivo de Dropbox contiene "<strong>{{ query }}</strong>" en su nombre.</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -195,7 +248,6 @@
   input.addEventListener('input', function() {
     clearTimeout(timer);
     const q = this.value.trim();
-    if (q.length === 0) return;
     if (q.length < 2) return;
 
     spinner.classList.add('visible');
@@ -204,7 +256,6 @@
     }, 400);
   });
 
-  // Ocultar spinner si la página ya cargó
   window.addEventListener('load', function() {
     spinner.classList.remove('visible');
   });

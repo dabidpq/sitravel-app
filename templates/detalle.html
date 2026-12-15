@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ viajero.nombres }} {{ viajero.apellidos }} — SITRAVEL{% endblock %}
+{% block title %}{{ viajero.nombres|demo_viajero(viajero) }} {{ viajero.apellidos|demo_viajero(viajero) }} — SITRAVEL{% endblock %}
 {% block page_title %}Ficha del viajero{% endblock %}
 {% block page_sub %}Información y documentos asociados{% endblock %}
 
@@ -26,7 +26,7 @@
       </svg>
     </div>
     <h3>Eliminar viajero</h3>
-    <p>¿Estás seguro de que querés eliminar a <strong>{{ viajero.nombres }} {{ viajero.apellidos }}</strong>? Esta acción no se puede deshacer.</p>
+    <p>¿Estás seguro de que querés eliminar a <strong>{{ viajero.nombres|demo_viajero(viajero) }} {{ viajero.apellidos|demo_viajero(viajero) }}</strong> del sistema? Esta acción no se puede deshacer. Los archivos y carpetas en Dropbox no se modifican.</p>
     <div class="modal-actions">
       <button class="btn btn-secondary" onclick="cerrarModal()">Cancelar</button>
       <form method="POST" action="{{ url_for('viajero_eliminar', vid=viajero.id) }}" style="flex:1;">
@@ -41,7 +41,7 @@
 <div class="card" style="margin-bottom:16px;">
   <div class="card-header">
     <div>
-      <h2 style="font-size:16px;">{{ viajero.nombres }} {{ viajero.apellidos }}</h2>
+      <h2 style="font-size:16px;">{{ viajero.nombres|demo_viajero(viajero) }} {{ viajero.apellidos|demo_viajero(viajero) }}</h2>
       <span class="text-sm text-light">Registrado el {{ viajero.fecha_registro }}</span>
     </div>
     <div class="flex gap-8">
@@ -69,11 +69,11 @@
     </div>
     <div class="detalle-item">
       <span class="label">Teléfono</span>
-      <span class="valor">{{ viajero.telefono or '—' }}</span>
+      <span class="valor">{{ (viajero.telefono or '—')|demo_contacto(viajero) }}</span>
     </div>
     <div class="detalle-item">
       <span class="label">Correo electrónico</span>
-      <span class="valor">{{ viajero.email or '—' }}</span>
+      <span class="valor">{{ (viajero.email or '—')|demo_contacto(viajero) }}</span>
     </div>
     <div class="detalle-item">
       <span class="label">Fecha de registro</span>
@@ -108,9 +108,9 @@
         {% for d in documentos %}
         {% set ext = (d.nombre_archivo or '').lower().split('.')[-1] if '.' in (d.nombre_archivo or '') else '' %}
         <tr>
-          <td style="font-weight:500;">{{ d.nombre_archivo }}</td>
+          <td style="font-weight:500;">{{ d.nombre_archivo|demo }}</td>
           <td><span class="badge badge-gray">{{ d.tipo }}</span></td>
-          <td><span class="ruta-text">{{ d.ruta_dropbox or '—' }}</span></td>
+          <td><span class="ruta-text">{{ (d.ruta_dropbox or '—')|demo }}</span></td>
           <td class="text-sm text-muted">{{ (d.fecha_subida or '')[:10] or '—' }}</td>
           <td>
             {% if d.ruta_dropbox %}

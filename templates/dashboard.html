@@ -188,8 +188,8 @@
         <a href="{{ url_for('viajero_detalle', vid=v.id) }}" class="dashboard-activity-row">
           <span class="dashboard-activity-avatar">{{ (v.nombres or 'V')[:1] }}{{ (v.apellidos or '')[:1] }}</span>
           <span class="dashboard-activity-copy">
-            <strong>{{ v.nombres }} {{ v.apellidos }}</strong>
-            <small>{{ v.nacionalidad or 'Nacionalidad no registrada' }} · {{ v.telefono or 'Sin teléfono' }}</small>
+            <strong>{{ v.nombres|demo_viajero(v) }} {{ v.apellidos|demo_viajero(v) }}</strong>
+            <small>{{ v.nacionalidad or 'Nacionalidad no registrada' }} · {{ v.telefono|demo_contacto(v) if v.telefono else 'Sin teléfono' }}</small>
           </span>
           <span class="dashboard-activity-date">{{ v.fecha_registro }}</span>
           <svg class="dashboard-row-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -228,8 +228,8 @@
             </svg>
           </span>
           <span class="dashboard-activity-copy">
-            <strong>{{ doc.name }}</strong>
-            <small class="dashboard-truncate" title="{{ doc.path_display }}">{{ doc.path_display }}</small>
+            <strong>{{ doc.name|demo }}</strong>
+            <small class="dashboard-truncate" title="{{ doc.path_display|demo }}">{{ doc.path_display|demo }}</small>
           </span>
           <span class="dashboard-activity-date">
             {% if doc.server_modified and doc.server_modified[:10] != '1970-01-01' %}
@@ -252,8 +252,8 @@
             </svg>
           </span>
           <span class="dashboard-activity-copy">
-            <strong>{{ c.name }}</strong>
-            <small class="dashboard-truncate" title="{{ c.path_display }}">{{ c.path_display }}</small>
+            <strong>{{ c.name|demo }}</strong>
+            <small class="dashboard-truncate" title="{{ c.path_display|demo }}">{{ c.path_display|demo }}</small>
           </span>
           <span class="dashboard-activity-date">
             {% if c.server_modified and c.server_modified[:10] != '1970-01-01' %}

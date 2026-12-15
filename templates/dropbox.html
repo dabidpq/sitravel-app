@@ -115,19 +115,19 @@
         <tbody>
           {% for f in busqueda.archivos %}
           <tr class="{{ 'dropbox-folder-row' if f.tipo == 'Carpeta' else 'dropbox-file-row' }}">
-            <td class="dropbox-file-name">{{ f.nombre }}</td>
+            <td class="dropbox-file-name">{{ f.nombre|demo }}</td>
             <td>
-              <span class="dropbox-route-desktop ruta-text" title="{{ f.ruta }}">{{ f.ruta }}</span>
+              <span class="dropbox-route-desktop ruta-text" title="{{ f.ruta|demo }}">{{ f.ruta|demo }}</span>
               <details class="dropbox-route-mobile">
                 <summary>Ver ruta completa</summary>
-                <code>{{ f.ruta }}</code>
+                <code>{{ f.ruta|demo }}</code>
               </details>
             </td>
             <td class="text-sm text-muted">{{ f.modificado[:10] if f.modificado else '—' }}</td>
             <td>
               {% if f.tipo != 'Carpeta' and f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
                 <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
-                   data-dropbox-preview data-preview-name="{{ f.nombre }}"
+                   data-dropbox-preview data-preview-name="{{ f.nombre|demo }}"
                    href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
               {% else %}
                 <span class="text-light text-sm">No disponible</span>
@@ -213,11 +213,11 @@
       <ul class="dropbox-shortcut-list">
         {% for carpeta in carpetas_favoritas %}
         <li>
-          <a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name }}</a>
+          <a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name|demo }}</a>
           <form method="POST"
                 action="{{ url_for('dropbox_toggle_favorito', path=carpeta.path, name=carpeta.name, return_ruta=ruta_work, q=query or None, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None, work_page=pagina_work, fda_page=pagina_fda) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="dropbox-shortcut-remove" aria-label="Quitar {{ carpeta.name }} de favoritos">×</button>
+            <button type="submit" class="dropbox-shortcut-remove" aria-label="Quitar {{ carpeta.name|demo }} de favoritos">×</button>
           </form>
         </li>
         {% endfor %}
@@ -232,7 +232,7 @@
       <ul class="dropbox-shortcut-list">
         {% for carpeta in carpetas_recientes %}
         <li>
-          <a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name }}</a>
+          <a href="{{ url_for('dropbox_ver', ruta=carpeta.path) }}">{{ carpeta.name|demo }}</a>
           <span>{{ carpeta.accessed_at[:10] }}</span>
         </li>
         {% endfor %}
@@ -264,15 +264,15 @@
         {% for breadcrumb in ruta_work_breadcrumbs %}
           <span aria-hidden="true">›</span>
           {% if loop.last %}
-            <strong>{{ breadcrumb.name }}</strong>
+            <strong>{{ breadcrumb.name|demo }}</strong>
           {% else %}
-            <a href="{{ url_for('dropbox_ver', ruta=breadcrumb.path, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None) }}">{{ breadcrumb.name }}</a>
+            <a href="{{ url_for('dropbox_ver', ruta=breadcrumb.path, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None) }}">{{ breadcrumb.name|demo }}</a>
           {% endif %}
         {% endfor %}
         {% if ruta_work_relativa %}
           <details class="dropbox-full-path">
             <summary>Ruta completa</summary>
-            <code>{{ ruta_work }}</code>
+            <code>{{ ruta_work|demo }}</code>
           </details>
         {% endif %}
         <form class="dropbox-current-favorite" method="POST"
@@ -371,17 +371,17 @@
               {% if dropbox_ok and resultado.ok and resultado.modo == 'real' and f.tipo != 'Carpeta' %}
                 <input class="dropbox-bulk-checkbox" type="checkbox"
                        form="{{ bulk_form_id }}" value="{{ f.ruta }}"
-                       aria-label="Seleccionar {{ f.nombre }}"
+                       aria-label="Seleccionar {{ f.nombre|demo }}"
                        data-selection-key="{{ area }}:{{ ruta_objetivo }}:{{ filtro_tipo }}:{{ filtro_desde }}:{{ filtro_hasta }}">
               {% endif %}
               <span>
                 {% if titulo == 'Carpeta Work' and f.tipo == 'Carpeta' %}
                   <a href="{{ url_for('dropbox_ver', ruta=f.ruta, tipo=filtro_tipo or None, desde=filtro_desde or None, hasta=filtro_hasta or None) }}"
                      style="color:inherit;text-decoration:underline;text-decoration-style:dotted;">
-                    {{ f.nombre }}
+                    {{ f.nombre|demo }}
                   </a>
                 {% else %}
-                  {{ f.nombre }}
+                  {{ f.nombre|demo }}
                 {% endif %}
               </span>
               {% if area == 'work' and f.tipo == 'Carpeta' %}
@@ -410,7 +410,7 @@
           <td>
             {% if f.tipo != 'Carpeta' and f.nombre.lower().endswith(('.pdf','.png','.jpg','.jpeg','.gif','.webp','.bmp','.txt','.csv')) %}
               <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
-               data-dropbox-preview data-preview-name="{{ f.nombre }}"
+               data-dropbox-preview data-preview-name="{{ f.nombre|demo }}"
                href="{{ url_for('dropbox_vista_previa', ruta=f.ruta) }}">Ver</a>
             {% else %}
               <span class="text-light text-sm">—</span>
